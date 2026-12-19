@@ -1,0 +1,16 @@
+{{define "content"}}
+<div class="hero">
+  <p class="eyebrow">Calculator {{.Module.Num}} of 7</p>
+  <h1>{{.Module.Title}}</h1>
+  <p class="question">{{.Module.Question}}</p>
+  <a class="jump" href="#results">Jump to your results <span aria-hidden="true">↓</span></a>
+</div>
+<div class="layout">
+  {{template "form" .Form}}
+  <div id="results" class="results" tabindex="-1">
+    {{template "results" .}}
+  </div>
+</div>
+<p id="live" class="sr-only" aria-live="polite"></p>
+{{template "share" .}}
+{{end}}
