@@ -349,6 +349,7 @@ Minor gaps:
   - Cause: `wrapText` (`internal/chart/bar.go:672`) allows only 2 lines and fits the second to `avail`, which `bar.go:388-390` shrinks by the right-lane "Shortfall $X" label.
   - Expected: the full "take-home + $Z tax help". The note under the chart does carry the amount.
   - Test: `TestQAWebBabyKnownDefectNarrowRowLabelTruncatedWithShortfall`.
+  - **Fixed (2026-12-20):** the right-lane label now sits beside the first label line, and `wrapText` fits the second line to the full chart width. The test runs by default. Re-check: 300 random scenarios (600 chart-1 SVGs), 0 truncated labels; 375 px screenshots with CDP emulation show the full label and no overflow.
 - **QA-M8-08 (Low, JS):** `app.js:28` builds the strip link as `location.pathname + (p.size ? '?' + p : '')`.
   - Browsers without `URLSearchParams.size` (Safari < 17, Chrome < 113, Firefox < 112) always get `p.size` undefined. After any live update, "Remove baby details from this link" then points to the bare path and wipes the whole scenario.
   - Repro: in Chrome, with `size` overridden to undefined, open `/debts?bby=12&x=200&th=4000` and edit Extra. The href goes from `/debts?th=4000&x=200` to `/debts`.

@@ -390,7 +390,10 @@ func Bar(c BarChart) template.HTML {
 			}
 			lines[i] = []string{fitText(cat, fsBase*1.1, avail)}
 			if c.WrapLabels {
-				lines[i] = wrapText(cat, fsBase*1.1, avail)
+				// The right-lane text sits beside the first line, so only
+				// that line shares the row with it; later lines get the
+				// full width.
+				lines[i] = wrapText(cat, fsBase*1.1, avail, W)
 			}
 		}
 		y := top
@@ -513,8 +516,8 @@ func Bar(c BarChart) template.HTML {
 		// Label lanes: category on the left, delta (vs. the first row) on the right.
 		for i := range cats {
 			ly := bandY[i] - 5
-			if d := laneRight[i]; d != "" {
-				text(&b, W, ly, "end", `font-size="`+f(fsSmall)+`" `+attrMuted, d)
+			if d := laneRight[i]; d != "" { // beside the first label line
+				text(&b, W, ly-float64(len(lines[i])-1)*16, "end", `font-size="`+f(fsSmall)+`" `+attrMuted, d)
 			}
 			for k, ln := range lines[i] {
 				text(&b, 0, ly-float64(len(lines[i])-1-k)*16, "", `font-weight="600" `+attrHalo, ln)
@@ -666,10 +669,11 @@ func Bar(c BarChart) template.HTML {
 	return svgDoc("bar", W, H, c.ID, c.Title, desc, defs, b.String())
 }
 
-// wrapText splits s into at most two lines that fit width w at font size
-// fs. It breaks after the last ": " or ", " that fits, else at the last
-// space that fits; the second line is cut to fit.
-func wrapText(s string, fs, w float64) []string {
+// wrapText splits s into at most two lines at font size fs: the first fits
+// width w, the second width rest. It breaks after the last ": " or ", "
+// that fits, else at the last space that fits; the second line is cut to
+// fit.
+func wrapText(s string, fs, w, rest float64) []string {
 	s = truncate(s, 200)
 	if textW(s, fs) <= w {
 		return []string{s}
@@ -693,7 +697,7 @@ func wrapText(s string, fs, w float64) []string {
 	if at <= 0 {
 		return []string{fitText(s, fs, w)}
 	}
-	return []string{strings.TrimSpace(string(r[:at])), fitText(strings.TrimSpace(string(r[at:])), fs, w)}
+	return []string{strings.TrimSpace(string(r[:at])), fitText(strings.TrimSpace(string(r[at:])), fs, rest)}
 }
 
 // overlays returns the valid overlays (horizontal charts only, at most 8,

@@ -490,7 +490,7 @@ func TestQAWebBabyKnownDefectNarrowRowLabelTruncated(t *testing.T) {
 // carry a shortfall overlay (FCF₁ < 0) the narrow after-leave label is still
 // cut to "take-home + $135 tax h…".
 func TestQAWebBabyKnownDefectNarrowRowLabelTruncatedWithShortfall(t *testing.T) {
-	babyDefect(t, "QA-M8-07")
+	// QA-M8-07, fixed: the right-lane label sits beside the first line.
 	body, _ := babyText(t, "/baby?th=2500&bby=0")
 	svg := regexp.MustCompile(`(?s)<svg[^>]*aria-labelledby="fc-baby-month-t[^>]*>.*?</svg>`).FindString(body)
 	if !babySVGText(svg, "take-home + $135 tax help") {

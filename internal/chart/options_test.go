@@ -74,8 +74,13 @@ func TestWrapText(t *testing.T) {
 		{"one two three four five six seven eight", 150, []string{"one two three", "four five six s…"}}, // 16 characters fit
 		{"Supercalifragilisticexpialidocious", 100, []string{"Supercalif…"}},                            // no space: cut, not wrapped,
 	}
+	// The first line shares its row with the right-lane text; the second
+	// gets the full width (QA-M8-07).
+	if got := wrapText("After leave (Apr 2029): take-home + $135 tax help", 15.4, 210, 340); strings.Join(got, "|") != "After leave (Apr 2029):|take-home + $135 tax help" {
+		t.Errorf("narrow first line: got %q", got)
+	}
 	for _, tc := range tests {
-		got := wrapText(tc.s, 15.4, tc.w)
+		got := wrapText(tc.s, 15.4, tc.w, tc.w)
 		if strings.Join(got, "|") != strings.Join(tc.want, "|") {
 			t.Errorf("wrapText(%q, %v) = %q, want %q", tc.s, tc.w, got, tc.want)
 		}
