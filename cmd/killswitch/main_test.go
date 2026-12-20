@@ -22,6 +22,7 @@ type fakeGoogle struct {
 	set     []byte // last setIamPolicy body
 	gets    int
 	tokens  int
+	query   string // last getIamPolicy query string
 }
 
 func (f *fakeGoogle) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -40,6 +41,7 @@ func (f *fakeGoogle) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no token", http.StatusUnauthorized)
 	case r.Method == http.MethodGet && r.URL.Path == svc+":getIamPolicy":
 		f.gets++
+		f.query = r.URL.RawQuery
 		if f.getCode != 0 {
 			http.Error(w, `{"error":"denied"}`, f.getCode)
 			return
@@ -59,22 +61,42 @@ func (f *fakeGoogle) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func setup(t *testing.T, policy string) (*fakeGoogle, http.Handler) {
 	t.Helper()
+	f, h, _ := setupBudget(t, policy, "")
+	return f, h
+}
+
+// setupBudget is setup with BUDGET_ID set (when budgetID != ""); it also
+// returns the log output.
+func setupBudget(t *testing.T, policy, budgetID string) (*fakeGoogle, http.Handler, *strings.Builder) {
+	t.Helper()
 	f := &fakeGoogle{policy: policy}
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
 	cfg := config{
-		Project: "my-project", Region: "us-central1", Service: "first-paycheck",
+		Project: "my-project", Region: "us-central1", Service: "first-paycheck", BudgetID: budgetID,
 		APIBase: srv.URL, TokenURL: srv.URL + "/token", Client: srv.Client(),
 	}
-	return f, newMux(slog.New(slog.NewTextHandler(io.Discard, nil)), cfg)
+	logs := &strings.Builder{}
+	return f, newMux(slog.New(slog.NewTextHandler(logs, nil)), cfg), logs
 }
 
 func push(t *testing.T, h http.Handler, notification string) *httptest.ResponseRecorder {
 	t.Helper()
+	return pushFrom(t, h, "b-1", notification)
+}
+
+// pushFrom delivers a notification whose budgetId attribute is budgetID
+// ("" = attribute absent).
+func pushFrom(t *testing.T, h http.Handler, budgetID, notification string) *httptest.ResponseRecorder {
+	t.Helper()
+	attrs := map[string]string{"schemaVersion": "1.0"}
+	if budgetID != "" {
+		attrs["budgetId"] = budgetID
+	}
 	env, _ := json.Marshal(map[string]any{
 		"message": map[string]any{
 			"data":       base64.StdEncoding.EncodeToString([]byte(notification)),
-			"attributes": map[string]string{"budgetId": "b-1", "schemaVersion": "1.0"},
+			"attributes": attrs,
 			"messageId":  "m-1",
 		},
 		"subscription": "projects/my-project/subscriptions/fpp-budget-killswitch",
@@ -221,9 +243,26 @@ func TestOnlyPostAndHealth(t *testing.T) {
 
 func TestConfigFromEnv(t *testing.T) {
 	env := map[string]string{"TARGET_PROJECT": "my-project", "TARGET_REGION": "us-central1", "TARGET_SERVICE": "first-paycheck"}
-	if _, err := configFromEnv(func(k string) string { return env[k] }); err != nil {
-		t.Fatalf("valid config rejected: %v", err)
+	if c, err := configFromEnv(func(k string) string { return env[k] }); err != nil || c.BudgetID != "" {
+		t.Fatalf("valid config rejected: %v (BudgetID %q)", err, c.BudgetID)
 	}
+	env["BUDGET_ID"] = testBudget
+	if c, err := configFromEnv(func(k string) string { return env[k] }); err != nil || c.BudgetID != testBudget {
+		t.Fatalf("BUDGET_ID not accepted: %v (BudgetID %q)", err, c.BudgetID)
+	}
+	for _, bad := range []string{strings.ToUpper(testBudget), "b-1", testBudget + "0", testBudget[:35],
+		testBudget[:35] + "g", testBudget[:35] + "\n", "../../../../../../../../../../../../../../../../../.."} {
+		e := map[string]string{"BUDGET_ID": bad}
+		for kk, v := range env {
+			if kk != "BUDGET_ID" {
+				e[kk] = v
+			}
+		}
+		if _, err := configFromEnv(func(k string) string { return e[k] }); err == nil {
+			t.Errorf("BUDGET_ID=%q accepted", bad)
+		}
+	}
+	delete(env, "BUDGET_ID")
 	for k, bad := range map[string]string{"TARGET_PROJECT": "", "TARGET_REGION": "us/central1", "TARGET_SERVICE": "x/../y"} {
 		e := map[string]string{}
 		for kk, v := range env {
@@ -233,5 +272,102 @@ func TestConfigFromEnv(t *testing.T) {
 		if _, err := configFromEnv(func(k string) string { return e[k] }); err == nil {
 			t.Errorf("%s=%q accepted", k, bad)
 		}
+	}
+}
+
+const testBudget = "4d8de967-2609-4378-87ac-66535fe3fc95"
+
+// SEC-L5: with BUDGET_ID set, only that budget's notifications count.
+func TestBudgetIDFilter(t *testing.T) {
+	tests := []struct {
+		name, want, from string
+		write            bool
+		log              string
+	}{
+		{"matching budget acts", testBudget, testBudget, true, "public access removed"},
+		{"other budget ignored", testBudget, "11111111-2222-3333-4444-555555555555", false, "ignoring notification from another budget"},
+		{"missing attribute ignored", testBudget, "", false, "ignoring notification from another budget"},
+		{"case differs: ignored", testBudget, strings.ToUpper(testBudget), false, "ignoring notification from another budget"},
+		{"unset BUDGET_ID acts on any", "", "b-1", true, "public access removed"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			f, h, logs := setupBudget(t, publicPolicy, tc.want)
+			rec := pushFrom(t, h, tc.from, notification(6, 5))
+			if rec.Code != http.StatusNoContent {
+				t.Errorf("status %d, want 204", rec.Code)
+			}
+			if wrote := f.set != nil; wrote != tc.write {
+				t.Errorf("setIamPolicy called = %v, want %v", wrote, tc.write)
+			}
+			if !tc.write && f.gets != 0 {
+				t.Errorf("ignored message still read the policy (%d gets)", f.gets)
+			}
+			if !strings.Contains(logs.String(), tc.log) {
+				t.Errorf("log missing %q:\n%s", tc.log, logs)
+			}
+		})
+	}
+}
+
+// SEC-L7: the policy is read at version 3 and written at version 3 when it
+// has conditions, so conditional bindings are never flattened or rejected.
+func TestPolicyVersion3(t *testing.T) {
+	tests := []struct {
+		name, policy string
+		wantVersion  string
+		keep         []string
+	}{
+		{"conditional binding at v3", `{"version":3,"etag":"e3","bindings":[
+		  {"role":"roles/run.invoker","members":["allUsers","user:a@example.com"]},
+		  {"role":"roles/run.invoker","members":["allAuthenticatedUsers","user:b@example.com"],"condition":{"title":"office","expression":"true"}}]}`,
+			`"version":3`, []string{`"etag":"e3"`, `"condition":{"title":"office"`, `user:a@example.com`, `user:b@example.com`}},
+		{"server says v1 but has a condition", `{"version":1,"etag":"e1","bindings":[
+		  {"role":"roles/run.invoker","members":["allUsers"]},
+		  {"role":"roles/run.viewer","members":["user:c@example.com"],"condition":{"title":"t","expression":"true"}}]}`,
+			`"version":3`, []string{`"condition":{"title":"t"`}},
+		{"no conditions keeps v1", publicPolicy, `"version":1`, []string{`"etag":"BwXyz="`}},
+		{"null condition is no condition", `{"version":1,"etag":"e4","bindings":[{"role":"roles/run.invoker","members":["allUsers","user:d@example.com"],"condition":null}]}`,
+			`"version":1`, []string{`user:d@example.com`}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			f, h := setup(t, tc.policy)
+			if rec := push(t, h, notification(5, 5)); rec.Code != http.StatusNoContent {
+				t.Fatalf("status %d", rec.Code)
+			}
+			if f.query != "options.requestedPolicyVersion=3" {
+				t.Errorf("getIamPolicy query = %q", f.query)
+			}
+			s := string(f.set)
+			if !strings.Contains(s, tc.wantVersion) {
+				t.Errorf("written policy lacks %s: %s", tc.wantVersion, s)
+			}
+			for _, w := range tc.keep {
+				if !strings.Contains(s, w) {
+					t.Errorf("written policy lost %s: %s", w, s)
+				}
+			}
+			for _, bad := range []string{`"allUsers"`, `"allAuthenticatedUsers"`} {
+				if strings.Contains(s, bad) {
+					t.Errorf("written policy still has %s: %s", bad, s)
+				}
+			}
+		})
+	}
+}
+
+func TestHasCondition(t *testing.T) {
+	for _, tc := range []struct {
+		cond string
+		want bool
+	}{{"", false}, {"null", false}, {" null ", false}, {`{"expression":"true"}`, true}} {
+		p := iamPolicy{Bindings: []iamBinding{{Role: "r"}, {Role: "s", Condition: json.RawMessage(tc.cond)}}}
+		if got := hasCondition(p); got != tc.want {
+			t.Errorf("condition %q: hasCondition = %v, want %v", tc.cond, got, tc.want)
+		}
+	}
+	if hasCondition(iamPolicy{}) {
+		t.Error("empty policy has a condition")
 	}
 }

@@ -107,6 +107,34 @@ func FuzzSecChartLabels(f *testing.F) {
 			Title: a, Horizontal: true, Stacked: true, Categories: []string{b, a},
 			Series: []BarSeries{{Name: b, Values: []float64{v, 2}}},
 		}))
+		// M8 overlays: hatched <pattern> bands whose ids derive from ID and
+		// whose labels and tooltips carry arbitrary text and values.
+		// (Responsive variants are two <svg>s; their ids are covered by
+		// TestBarOverlayResponsiveUniqueIDs.)
+		{
+			checkSVG(t, "bar-overlay", Bar(BarChart{
+				ID: a, Title: b, Horizontal: true, Stacked: true, Categories: []string{a, b},
+				Series: []BarSeries{{Name: a, Values: []float64{v, 2}}, {Name: b, Values: []float64{1, v}}},
+				Overlays: []Overlay{
+					{Category: 0, From: v, To: 2 * v, Label: a}, {Category: 1, From: -v, To: v, Label: b, Color: int(v)},
+					{Category: -1, From: 0, To: 1, Label: a}, {Category: 9, From: 0, To: 1, Label: b},
+					{Category: 0, From: math.Inf(1), To: math.NaN(), Label: a},
+				},
+			}))
+			// WrapLabels, Missing and narrow widths: wrapped row labels and
+			// omitted bars carry the same fuzzed text.
+			for _, w := range []int{0, 340} {
+				checkSVG(t, "bar-wrap", Bar(BarChart{
+					ID: b, Title: a, Horizontal: true, WrapLabels: true, Width: w, Categories: []string{a + " " + b, b + ": " + a, a},
+					Series:   []BarSeries{{Name: a, Values: []float64{v, 2, 3}, Missing: []bool{true, false, v > 0}}, {Name: b, Values: []float64{1, v, -v}}},
+					RefLines: []RefLine{{Value: v, Label: b}},
+				}))
+				checkSVG(t, "waterfall-lane", Waterfall(WaterfallChart{
+					ID: a, Title: b, LabelLane: true, Width: w,
+					Steps: []Step{{Label: a + " " + b, Value: v}, {Label: b, Value: -2}, {Label: a, Total: true}},
+				}))
+			}
+		}
 		checkSVG(t, "donut", Donut(DonutChart{
 			Title: a, Desc: b, CenterValue: a, CenterLabel: b,
 			Slices: []Slice{{Label: a, Value: v}, {Label: b, Value: 3}},

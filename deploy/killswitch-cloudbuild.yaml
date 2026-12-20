@@ -7,6 +7,7 @@ substitutions:
   _NAME: fpp-killswitch
   _TARGET_SERVICE: first-paycheck
   _KILLSWITCH_SA: ""   # required: fpp-killswitch@PROJECT_ID.iam.gserviceaccount.com
+  _BUDGET_ID: ""       # required: the budget's id; other budgets' messages are ignored
 
 options:
   logging: CLOUD_LOGGING_ONLY
@@ -27,6 +28,10 @@ steps:
           *@*.iam.gserviceaccount.com) ;;
           *) echo "ERROR: _KILLSWITCH_SA does not look like a service account email: $$sa" >&2; exit 1 ;;
         esac
+        id='${_BUDGET_ID}'
+        if ! printf '%s' "$$id" | grep -Eqx '[0-9a-f-]{36}'; then
+          echo "ERROR: set _BUDGET_ID to the budget's id (36 characters of 0-9, a-f and -): $$id" >&2; exit 1
+        fi
 
   - id: build
     name: gcr.io/cloud-builders/docker@sha256:437b6f5371dbf48293e0c5188fb2fe2a3ac2413359b643dcff6d24c099dc7dc6
@@ -57,7 +62,7 @@ steps:
       - --service-account=${_KILLSWITCH_SA}
       # Private: only the Pub/Sub push account may invoke it.
       - --no-allow-unauthenticated
-      - --set-env-vars=TARGET_PROJECT=${PROJECT_ID},TARGET_REGION=${_REGION},TARGET_SERVICE=${_TARGET_SERVICE}
+      - --set-env-vars=TARGET_PROJECT=${PROJECT_ID},TARGET_REGION=${_REGION},TARGET_SERVICE=${_TARGET_SERVICE},BUDGET_ID=${_BUDGET_ID}
       - --min-instances=0
       - --max-instances=1
       - --cpu=1

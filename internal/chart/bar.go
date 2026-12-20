@@ -4,6 +4,7 @@ import (
 	"html/template"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -12,7 +13,13 @@ type BarSeries struct {
 	Name   string
 	Values []float64 // aligned with BarChart.Categories; missing values are 0
 	Color  int       // 1-based palette slot; 0 = by position
+	// Missing[i] omits this series' bar for category i: no bar, no value
+	// label, no tooltip, and "—" in the table (e.g. a saving that doesn't
+	// apply to one row). The value counts as 0 in stacked totals.
+	Missing []bool
 }
+
+func (s BarSeries) missing(i int) bool { return i < len(s.Missing) && s.Missing[i] }
 
 // BarChart describes grouped or stacked bars, e.g. interest paid under
 // avalanche vs snowball, or principal vs interest per strategy.
@@ -45,6 +52,24 @@ type BarChart struct {
 	// CatMarkers marks a position between categories, e.g. the break-even
 	// return between the "5%" and "7%" rows.
 	CatMarkers []CatMarker
+	// WrapLabels lets a horizontal chart's category label that doesn't fit
+	// its lane break onto a second line (at ": ", ", " or a space) instead
+	// of being cut off. Recommended for long labels on phones.
+	WrapLabels bool
+	// Overlays draw a hatched, outlined band over part of one row's bars
+	// (horizontal charts only), e.g. the "Shortfall" beyond take-home pay
+	// when spending is larger than income.
+	Overlays []Overlay
+}
+
+// Overlay marks the value range [From, To] on category Category with a
+// hatched band in palette slot Color (0 = slot 8, red). Label is drawn in
+// the row's label lane, on the right, and leads the band's tooltip.
+type Overlay struct {
+	Category int
+	From, To float64
+	Label    string
+	Color    int
 }
 
 // RefLine is a labeled reference value on a bar chart's value axis.
@@ -88,7 +113,7 @@ func (c BarChart) clean() ([]string, [][]float64, []int) {
 		slots[s] = slot(c.Series[s].Color, s)
 		vals[s] = make([]float64, len(cats))
 		for i := range cats {
-			if i < len(c.Series[s].Values) {
+			if i < len(c.Series[s].Values) && !c.Series[s].missing(i) {
 				vals[s][i] = clean(c.Series[s].Values[i])
 			}
 		}
@@ -135,7 +160,7 @@ func Bar(c BarChart) template.HTML {
 		lastPos, lastNeg := -1, -1
 		for s := 0; s < ns; s++ {
 			v := vals[s][i]
-			tip := truncate(cats[i], 40) + " · " + truncate(c.Series[s].Name, 40) + ": " + formatFull(v, c.Format)
+			tip := truncate(cats[i], 80) + " · " + truncate(c.Series[s].Name, 40) + ": " + formatFull(v, c.Format)
 			sg := seg{slot: slots[s], series: s, tooltip: tip}
 			if c.Stacked {
 				if v >= 0 {
@@ -169,6 +194,11 @@ func Bar(c BarChart) template.HTML {
 	for _, r := range refs {
 		lo, hi = math.Min(lo, r.Value), math.Max(hi, r.Value)
 	}
+	ovs := c.overlays(len(cats))
+	for _, o := range ovs {
+		lo, hi = math.Min(lo, math.Min(o.From, o.To)), math.Max(hi, math.Max(o.From, o.To))
+	}
+	var defs string
 	// Pick the densest tick set whose labels fit side by side (horizontal
 	// value axis) — narrow charts get fewer ticks rather than overlaps.
 	ticks := niceTicks(lo, hi, 5)
@@ -219,6 +249,9 @@ func Bar(c BarChart) template.HTML {
 			labels = append(labels, endLabel{cat: i, ser: -1, v: tot[i], text: cf(tot[i]), delta: deltas[i]})
 		} else {
 			for s := 0; s < ns; s++ {
+				if c.Series[s].missing(i) {
+					continue
+				}
 				lab := endLabel{cat: i, ser: s, v: vals[s][i], text: cf(vals[s][i])}
 				if s == ns-1 {
 					lab.delta = deltas[i]
@@ -331,6 +364,35 @@ func Bar(c BarChart) template.HTML {
 			g = max(0, min(g, len(cats)))
 			before[g] = append(before[g], m)
 		}
+		// Row label lines (wrapped when WrapLabels is set and it doesn't fit).
+		// laneRight is the text on the right of each row's label lane: the
+		// delta vs. the first row, or the first overlay label.
+		laneRight := make([]string, len(cats))
+		for i := range cats {
+			laneRight[i] = deltas[i]
+			if compare && i == 0 {
+				laneRight[i] = "baseline"
+			}
+			if laneRight[i] == "" {
+				for _, o := range ovs {
+					if o.Category == i && o.Label != "" {
+						laneRight[i] = fitText(o.Label, fsSmall, W*0.36)
+						break
+					}
+				}
+			}
+		}
+		lines := make([][]string, len(cats))
+		for i, cat := range cats {
+			avail := W
+			if laneRight[i] != "" {
+				avail = W - (textW(laneRight[i], fsSmall) + 10)
+			}
+			lines[i] = []string{fitText(cat, fsBase*1.1, avail)}
+			if c.WrapLabels {
+				lines[i] = wrapText(cat, fsBase*1.1, avail)
+			}
+		}
 		y := top
 		bandY := make([]float64, len(cats))
 		type mline struct {
@@ -346,8 +408,9 @@ func Bar(c BarChart) template.HTML {
 		}
 		for i := range cats {
 			addMarks(i)
-			bandY[i] = y + rowLabel
-			y += rowLabel + groupT + rowGap
+			extra := float64(len(lines[i])-1) * 16
+			bandY[i] = y + rowLabel + extra
+			y += rowLabel + extra + groupT + rowGap
 		}
 		y -= rowGap
 		if len(before[len(cats)]) > 0 {
@@ -392,6 +455,20 @@ func Bar(c BarChart) template.HTML {
 				writeSeg(sg, vx(sg.v0), vx(sg.v1), o, true)
 			}
 		}
+		for k, ov := range ovs {
+			sl := slot(ov.Color, 7) // default: slot 8
+			pid := idToken + "-ov" + strconv.Itoa(k)
+			defs += `<pattern id="` + pid + `" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">` +
+				`<line x1="0" y1="0" x2="0" y2="6" ` + strokeAttr(sl) + ` stroke-width="2"/></pattern>`
+			x0, x1 := vx(math.Min(ov.From, ov.To)), vx(math.Max(ov.From, ov.To))
+			y0 := bandY[ov.Category]
+			tip := truncate(cats[ov.Category], 80) + " · " + formatFull(math.Abs(ov.To-ov.From), c.Format)
+			if ov.Label != "" { // the label names the amount itself
+				tip = truncate(cats[ov.Category], 80) + " · " + truncate(ov.Label, 40)
+			}
+			b.WriteString(`<rect x="` + f(x0) + `" y="` + f(y0) + `" width="` + f(math.Max(1, x1-x0)) + `" height="` + f(groupT) +
+				`" fill="url(#` + pid + `)" ` + strokeAttr(sl) + ` stroke-width="1.5" class="fc-overlay">` + tooltip(tip) + `</rect>`)
+		}
 		bands(vx(0), attrZero)
 		var obstacles []float64
 		if compare {
@@ -412,7 +489,19 @@ func Bar(c BarChart) template.HTML {
 					anchor, tx = "end", math.Min(W, x+6)
 				}
 				text(&b, tx, legendH+14, anchor, `font-size="`+f(fsSmall)+`" font-weight="600"`, lab)
-				b.WriteString(`<line x1="` + f(x) + `" y1="` + f(legendH+17) + `" x2="` + f(x) + `" y2="` + f(top+rowLabel-3) + `" ` + attrRef + `/>`)
+				// Down to the first row's bars, unless that row's label would
+				// be crossed: then stop at the top of its label lane.
+				y2 := top + rowLabel - 3
+				if len(lines) > 0 {
+					for _, ln := range lines[0] {
+						if textWB(ln, fsBase*1.1) > x-4 {
+							y2 = top
+						}
+					}
+				}
+				if y2 > legendH+17 {
+					b.WriteString(`<line x1="` + f(x) + `" y1="` + f(legendH+17) + `" x2="` + f(x) + `" y2="` + f(y2) + `" ` + attrRef + `/>`)
+				}
 			}
 		}
 		for _, m := range mlines {
@@ -422,18 +511,14 @@ func Bar(c BarChart) template.HTML {
 			}
 		}
 		// Label lanes: category on the left, delta (vs. the first row) on the right.
-		for i, cat := range cats {
+		for i := range cats {
 			ly := bandY[i] - 5
-			d := deltas[i]
-			if compare && i == 0 {
-				d = "baseline"
-			}
-			dw := 0.0
-			if d != "" {
-				dw = textW(d, fsSmall) + 10
+			if d := laneRight[i]; d != "" {
 				text(&b, W, ly, "end", `font-size="`+f(fsSmall)+`" `+attrMuted, d)
 			}
-			text(&b, 0, ly, "", `font-weight="600"`, fitText(cat, fsBase*1.1, W-dw))
+			for k, ln := range lines[i] {
+				text(&b, 0, ly-float64(len(lines[i])-1-k)*16, "", `font-weight="600" `+attrHalo, ln)
+			}
 		}
 		// Value labels at the bar ends, moved clear of any dashed rule.
 		for _, l := range labels {
@@ -578,7 +663,57 @@ func Bar(c BarChart) template.HTML {
 	}
 
 	desc := joinDesc(c.Summary, c.Desc, func() string { return c.summary(cats, vals, tot) })
-	return svgDoc("bar", W, H, c.ID, c.Title, desc, "", b.String())
+	return svgDoc("bar", W, H, c.ID, c.Title, desc, defs, b.String())
+}
+
+// wrapText splits s into at most two lines that fit width w at font size
+// fs. It breaks after the last ": " or ", " that fits, else at the last
+// space that fits; the second line is cut to fit.
+func wrapText(s string, fs, w float64) []string {
+	s = truncate(s, 200)
+	if textW(s, fs) <= w {
+		return []string{s}
+	}
+	r := []rune(s)
+	maxN := min(int(w/(fs*0.58)), len(r)-1)
+	phrase, space := -1, -1
+	for i := 1; i <= maxN; i++ {
+		if r[i] != ' ' {
+			continue
+		}
+		space = i
+		if r[i-1] == ':' || r[i-1] == ',' {
+			phrase = i
+		}
+	}
+	at := phrase
+	if at < 0 {
+		at = space
+	}
+	if at <= 0 {
+		return []string{fitText(s, fs, w)}
+	}
+	return []string{strings.TrimSpace(string(r[:at])), fitText(strings.TrimSpace(string(r[at:])), fs, w)}
+}
+
+// overlays returns the valid overlays (horizontal charts only, at most 8,
+// on an existing row, non-empty range), with values cleaned.
+func (c BarChart) overlays(n int) []Overlay {
+	if !c.Horizontal {
+		return nil
+	}
+	var out []Overlay
+	for _, o := range c.Overlays {
+		if len(out) == 8 {
+			break
+		}
+		o.From, o.To = clean(o.From), clean(o.To)
+		if o.Category < 0 || o.Category >= n || o.From == o.To {
+			continue
+		}
+		out = append(out, o)
+	}
+	return out
 }
 
 // maxAbsEnd returns the outer end of a stack whose total is t: the positive
@@ -600,9 +735,12 @@ func (c BarChart) summary(cats []string, vals [][]float64, tot []float64) string
 	for i, cat := range cats {
 		var sp []string
 		for s := range vals {
+			if c.Series[s].missing(i) {
+				continue
+			}
 			sp = append(sp, truncate(c.Series[s].Name, 30)+" "+formatFull(vals[s][i], c.Format))
 		}
-		p := truncate(cat, 40) + ": " + strings.Join(sp, ", ")
+		p := truncate(cat, 80) + ": " + strings.Join(sp, ", ")
 		if len(vals) > 1 && c.Stacked {
 			p += " (total " + formatFull(tot[i], c.Format) + ")"
 		}
@@ -615,7 +753,7 @@ func (c BarChart) summary(cats []string, vals [][]float64, tot []float64) string
 			if d < 0 {
 				word = "less than"
 			}
-			parts = append(parts, truncate(cats[i], 40)+" is "+formatFull(math.Abs(d), c.Format)+" "+word+" "+truncate(cats[0], 40))
+			parts = append(parts, truncate(cats[i], 80)+" is "+formatFull(math.Abs(d), c.Format)+" "+word+" "+truncate(cats[0], 80))
 		}
 	}
 	return "Bar chart. " + strings.Join(parts, "; ") + "."
@@ -635,6 +773,10 @@ func (c BarChart) Table() Table {
 	for i, cat := range cats {
 		row := []string{truncate(cat, maxLabelRunes)}
 		for s := range vals {
+			if c.Series[s].missing(i) {
+				row = append(row, "—")
+				continue
+			}
 			row = append(row, formatFull(vals[s][i], c.Format))
 		}
 		if len(vals) > 1 {

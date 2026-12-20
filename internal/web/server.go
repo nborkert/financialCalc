@@ -155,16 +155,38 @@ type Page struct {
 	Adjustments []Adjustment
 	Version     string
 	Year        int
-	AboutHref   string
-	HomeHref    string
+	// Modules is the number of calculators (for "Calculator N of M").
+	Modules   int
+	AboutHref string
+	HomeHref  string
+	// ShareNote warns what the share link reveals. ShareRemoveHref is this
+	// page's link without the baby details, shown when ShareHasBaby; app.js
+	// keeps both in sync as the inputs change (ShareStrip lists the keys).
+	ShareNote       string
+	ShareRemoveHref string
+	ShareHasBaby    bool
+	ShareStrip      string
 }
+
+const babyShareNote = "This link shows that you're planning for a baby."
 
 func (s *Server) newPage(title string, cur *Module, in *Inputs) *Page {
 	q := in.Query()
-	p := &Page{Title: title, Module: cur, Query: q, Version: s.version, Year: s.now().Year(),
+	p := &Page{Title: title, Module: cur, Query: q, Version: s.version, Year: s.now().Year(), Modules: len(modules),
 		Adjustments: in.Adjustments, AboutHref: hrefQ("/about", q), HomeHref: hrefQ("/", q)}
 	for _, m := range modules {
 		p.Nav = append(p.Nav, NavItem{Num: m.Num, Label: m.Short, Href: hrefQ(m.Path, q), Current: m == cur})
+	}
+	if cur != nil && cur.ShareNote != "" {
+		p.ShareNote = cur.ShareNote
+	}
+	// SEC-M3: the baby keys ride in every page's links, so warn on any page.
+	if p.ShareHasBaby = in.HasBabyPlan(); p.ShareHasBaby {
+		p.ShareNote = babyShareNote
+	}
+	if p.ShareNote != "" && cur != nil {
+		p.ShareRemoveHref = hrefQ(cur.Path, in.QueryWithoutBaby())
+		p.ShareStrip = strings.Join(babyKeys, " ")
 	}
 	return p
 }

@@ -1,6 +1,6 @@
 # PRD: First Paycheck Planner (working name)
 
-**Status:** Draft v1 (MVP + local prototype) | **Owner:** Product | **Date:** 2026-12-19
+**Status:** Draft v1.1 (MVP + local prototype; v1.1 adds M8 Planning for a Baby) | **Owner:** Product | **Date:** 2026-12-19, M8 added 2026-12-20
 **Audience:** Go developers, QA, security reviewers
 
 A web-based, server-rendered (Go + Go-generated SVG) financial calculator that helps 20–30-year-olds in their first professional job see how their choices about student loans, other debt, saving and investing play out over time. Every module answers a "what if I…?" question with a chart first and a number second.
@@ -52,6 +52,34 @@ A web-based, server-rendered (Go + Go-generated SVG) financial calculator that h
 
 **Value proposition:** *"Enter your situation once. See, in pictures, what your next $100 a month does to your debt-free date and your future net worth."*
 
+### 2.3 Starting a family: financial realities (for M8, researched 2026-12-20)
+
+| Fact | Value | Product implication | Source |
+|---|---|---|---|
+| Who is deciding | Mean age of mothers at first birth was 27.5 in 2023 (26.6 in 2016), which is squarely inside our 20–30 audience. Among adults under 50 without children who say they are unlikely to have them, 36% cite not being able to afford it. | Affordability is a real, recurring decision for our users. M8 answers "can I, and when?" with numbers instead of a vague $300k headline. | [CDC NCHS, Jun 2025](https://www.cdc.gov/nchs/blog/posts/2025/06/the-rising-age-of-motherhood-in-the-united-states.html), [Pew, Jul 2024](https://www.pewresearch.org/social-trends/2024/07/25/the-experiences-of-u-s-adults-who-dont-have-children/), [Axios summary of Pew](https://www.axios.com/2024/07/25/adults-no-children-why-pew-data) |
+| Lifetime cost headline | LendingTree estimates $303,418 to raise a child to 18 (2026 study), up from $297,674 (2025). The USDA's last estimate ($233,610, 2015 data) is no longer updated. | Big lifetime totals are not actionable for a first-job budget. M8 models the **first year** and the **monthly** cost instead. | [Fortune on LendingTree, Apr 2026](https://fortune.com/2026/04/12/cost-of-raising-child-in-us-2026/), [LendingTree 2025](https://www.lendingtree.com/debt-consolidation/raising-a-child-study/) |
+| Childcare is the largest cost | National average price $13,184/yr in 2025 (all ages and settings). Full-time infant care in a center averages about $15,000–$15,700/yr, ranging by state from $6,492 (MS) to $27,067 (MA). | Default childcare is **$1,250/mo** ($15,000/yr). It is the first, most prominent input, with help text saying local prices vary several-fold. | [Child Care Aware 2025 Price & Supply, May 2026](https://info.childcareaware.org/price-and-supply-2025), [DOL National Database of Childcare Prices](https://www.dol.gov/agencies/wb/topics/childcare) |
+| Birth costs with employer insurance | Pregnancy, birth and postpartum care average $20,416 total, of which $2,743 is out of pocket. Newborn care (first 3 months) adds $475 out of pocket. Claims from 2021–2023. | Default one-time medical cost is **$3,200** ($2,743 + $475, rounded). Help text says the plan's out-of-pocket maximum is the realistic ceiling. | [Peterson-KFF, Sep 2025](https://www.kff.org/health-costs/health-costs-associated-with-pregnancy-childbirth-and-postpartum-care/) |
+| Adding a child to health insurance | 2024 average employee contribution: $1,789/yr for single coverage and $4,707/yr for employee-plus-one (an employee plus spouse **or** child). The difference is $2,918/yr. KFF 2025 averages are $1,440 (single) and $6,850 (family). | Default added premium is **$243/mo** (2,918 ÷ 12). | [AHRQ MEPS-IC 2024](https://meps.ahrq.gov/mepsweb/data_files/publications/rf54/rf54.shtml), [KFF EHBS 2025](https://www.kff.org/health-costs/2025-employer-health-benefits-survey/) |
+| Other baby costs | BabyCenter's 2025 first-year list totals $20,384 excluding birth, of which about $10,107 is childcare and $1,352 is nursery. Reported monthly averages are diapers and wipes $86, clothing $68 and formula $222. | Default other costs are **$500/mo**. Default nursery and gear is **$1,350**, one time. (These figures come from secondary reporting of BabyCenter; see Q10.) | [ConsumerAffairs on BabyCenter, Feb 2025](https://www.consumeraffairs.com/news/a-baby-now-costs-more-than-20000-in-the-first-year-research-says-021925.html), [Fox 5 on BabyCenter](https://www.fox5dc.com/news/heres-what-moms-spending-babies-first-year), [Deseret News](https://www.deseret.com/family/2025/03/06/babies-cost-more-first-year-diapers-formula-child-care) |
+| Leave is often unpaid, and new hires may lack job protection | FMLA gives 12 weeks of **unpaid**, job-protected leave, but only after 12 months and 1,250 hours with an employer of 50 or more employees nearby. About 56% of employees are eligible. In March 2023, 27% of civilian workers had access to paid family leave. (BLS changed this series and has published no comparable figure for 2024–2025.) 13 states and DC have enacted paid family and medical leave programs, and Delaware and Minnesota began paying benefits in 2026. | Default leave is **12 weeks at 0% pay** (conservative). The module shows an FMLA-eligibility notice, which matters most to someone in a first job, and a paid-leave notice. A state program picker is deferred (Q8). | [DOL FMLA fact sheet](https://www.dol.gov/agencies/whd/fact-sheets/28-FMLA), [DOL/Abt 2018 FMLA survey](https://www.abtglobal.com/files/Projects/PDFs/2020/whd_fmla2018pb1whoiseligible_studybrief_aug2020.pdf), [BLS fact sheet](https://www.bls.gov/ebs/factsheets/family-leave-benefits-fact-sheet.htm), [Thomson Reuters, 2026](https://tax.thomsonreuters.com/news/state-pfml-changes-pressure-payroll-in-2026/), [New America](https://www.newamerica.org/insights/explainer-paid-leave-benefits-and-funding-in-the-united-states/) |
+| Child Tax Credit (2026) | $2,200 per child under 17, of which up to $1,700 is refundable (15% of earned income over $2,500). The credit phases out by $50 per $1,000 of AGI over $200,000 (single) or $400,000 (joint). It requires SSNs. For 2027 the amounts are $2,300 and $1,800. | Credit amounts are config constants with a verified date. The MVP assumes the full $2,200 can be used and shows a notice at low AGI. | [Kiplinger, 2026](https://www.kiplinger.com/taxes/child-tax-credit-faqs), [IRS tax credits](https://www.irs.gov/node/155566), [Credit Karma](https://www.creditkarma.com/tax/library/tax-credits/how-much-is-the-child-tax-credit/) |
+| Child and Dependent Care Credit (2026, changed by the 2025 law) | The credit is nonrefundable, on up to $3,000 of expenses for one child. The rate is 50% at AGI up to $15,000, minus 1 point per $2,000 (to a 35% floor), then held at 35% until AGI reaches $75,000 (single) or $150,000 (joint). It then falls by 1 point per $2,000 (single) or $4,000 (joint) to 20%, which applies above $103,000 (single) or $206,000 (joint). | Implement this exact schedule (§5.8 F5). At the $60k default the rate is 35%, so the credit is **$1,050/yr**. | [ThinkAdvisor, Aug 2025](https://www.thinkadvisor.com/tax-facts/2025/08/07/obbb-enhances-child-and-dependent-care-tax-credit/), [IRS draft 2026 Form 2441 instructions](https://www.irs.gov/pub/irs-prior/i2441--2026.pdf), [Kiplinger via Yahoo](https://finance.yahoo.com/economy/policy/articles/kiplinger-2026-tax-letter-dependent-163414796.html) |
+| Dependent Care FSA (2026) | The limit rose from $5,000 to **$7,500** per household ($3,750 if married filing separately) from 2026. Employers may keep a lower limit. The same dollars can't also count toward the credit. | The FSA is a toggle, off by default because not every employer offers it. The module always shows the FSA vs. credit comparison as a notice. | [National Law Review](https://natlawreview.com/article/dependent-care-fsa-limit-increased-7500-2026), [Lockton](https://global.lockton.com/us/en/news-insights/lockton-findings-working-families-should-evaluate-dependent-care-fsas), [SHRM](https://shrm.org/topics-tools/news/benefits-compensation/annual-dependent-care-fsa-limit-increase-2026) |
+| Trump Accounts | A one-time $1,000 federal deposit for U.S.-citizen children with SSNs born 2025–2028. The parent must elect it on IRS Form 4547. | Shown as an info notice only. The money goes to the child's investment account, not the parent's cash flow, so it is not counted. | [IRS Trump Accounts FAQ](https://www.irs.gov/faqs/trump-accounts-frequently-asked-questions) |
+| Interaction with existing modules | RAP lowers the payment by $50/month per dependent (§5.7). Debts paid off before the baby arrives free up cash (§5.2 baseline). | M8 links to M7 with the dependent count + 1, and it uses the M2 baseline payoff schedule, so a later arrival shows the cash freed by paid-off debts. | §5.2, §5.7 |
+
+### 2.4 Competitive landscape: baby-cost calculators
+
+| Product | Strengths | Weaknesses (our opening) |
+|---|---|---|
+| **BabyCenter First-Year Baby Costs Calculator** | Detailed item list, updated each year, well known. ([ConsumerAffairs](https://www.consumeraffairs.com/news/a-baby-now-costs-more-than-20000-in-the-first-year-research-says-021925.html)) | Produces a shopping-list total. Leaves out the birth itself, lost pay during leave and tax benefits, and is not tied to the user's income or debts. Ad- and retail-supported. |
+| **NerdWallet baby budget / cost of baby calculator** | Good framing for new parents, and suggests getting local childcare quotes. ([NerdWallet](https://nerdwallet.com/finance/learn/baby-budget-new-parents)) | Separate from its debt and investing tools. No leave or cash-timeline view. Affiliate model. |
+| **Mommyhood101 / Cradlewise / The Bump calculators** | State-level cost presets, with tiers for feeding, diapers and childcare. ([Mommyhood101](https://mommyhood101.com/baby-budget-calculator), [Cradlewise](https://cradlewise.com/how-much-does-a-baby-cost)) | Only list spending. They don't answer "how much must I save, and by when?" Product-sales funnels. |
+| **LendingTree / USDA "cost to raise a child" estimates** | Credible lifetime headline numbers. | A $300k total is scary and not actionable for someone earning $60k. No personalization. |
+
+**Gap:** No neutral tool connects a young professional's existing budget (debts, loans, free cash flow) to the **first year with a baby**, including unpaid leave, the first year of childcare and 2026 tax benefits, and turns that into a savings target and a timeline comparison.
+
 ---
 
 ## 3. Personas and jobs-to-be-done
@@ -64,6 +92,8 @@ A web-based, server-rendered (Go + Go-generated SVG) financial calculator that h
 
 **P3: Sam, 22, new grad with an offer (tertiary).** Has not started yet. Wants to know what to set up on day one: 401(k) percentage, emergency-fund target and loan plan.
 
+**P4: Alex, 27, two years into a first professional job, considering a first baby (M8).** Has the same budget as the M1 defaults: $3,900/month take-home and student, card and car debt. Alex's partner works and would split baby costs about evenly. Alex's employer offers no paid parental leave, and Alex isn't sure whether the employer offers a dependent care FSA. Alex is asking, "Can we afford this in two years, or should we wait until the car is paid off?" Alex is privacy-sensitive about the plans and doesn't want to sign up anywhere to find out.
+
 ### 3.2 Jobs-to-be-done
 
 1. *When I get my first real paycheck, I want to see where it can go, so I can stop feeling like money disappears.*
@@ -72,6 +102,7 @@ A web-based, server-rendered (Go + Go-generated SVG) financial calculator that h
 4. *When I have extra cash, I want to compare paying debt with investing, so I can choose with confidence.*
 5. *When I think "I'll invest later," I want to see what waiting costs, so I'm motivated to start small now.*
 6. *When something unexpected happens, I want a cushion, so I don't go back onto the credit card.*
+7. *When I'm thinking about having a child, I want to see what a baby does to my monthly budget and how much to save before the baby arrives, so I can choose a timeline with confidence instead of guessing or putting it off out of fear.*
 
 ### 3.3 Opportunity tree (MVP)
 
@@ -84,6 +115,7 @@ Outcome: **the user leaves able to name their next best dollar.** Each opportuni
 - "I'll invest later" → **M5 Cost of Waiting**
 - "One emergency away from the card" → **M6 Emergency Fund Builder**
 - "Which loan plan?" → **M7 Student Loan Payment Estimate** (Should)
+- "Can I afford a baby, and when?" → **M8 Planning for a Baby** (Should). The solution sub-opportunities are: what a typical month looks like after the baby arrives, surviving unpaid leave, and how much later is enough.
 
 ---
 
@@ -100,6 +132,7 @@ RICE scores. Reach is the estimated share of target users who need the module, o
 | M4 | Pay Extra vs. Invest | 7 | 2 | 80% | 2 | 5.6 | **Must** |
 | M6 | Emergency Fund Builder | 8 | 1 | 100% | 1 | 8.0 | **Must** |
 | M7 | Student Loan Payment Estimate (Standard 10-yr vs. RAP) | 6 | 2 | 50% | 2 | 3.0 | **Should** |
+| M8 | Planning for a Baby (budget after baby, baby-ready fund, timing comparison) | 4 | 2 | 80% | 2 | 3.2 | **Should** |
 | L1 | Rent affordability / move calculator | 5 | 1 | 80% | 1 | 4.0 | Could |
 | L2 | Roth vs. traditional comparison (tax brackets) | 5 | 1 | 50% | 3 | 0.8 | Later |
 | L3 | PSLF / employer student-loan-match (SECURE 2.0) estimator | 3 | 2 | 50% | 3 | 1.0 | Later |
@@ -107,9 +140,12 @@ RICE scores. Reach is the estimated share of target users who need the module, o
 | L5 | Car purchase / lease affordability | 4 | 1 | 80% | 2 | 1.6 | Later |
 | L6 | Printable / PDF scenario summary, Spanish localization | 6 | 0.5 | 80% | 2 | 1.2 | Later |
 | L7 | Monte Carlo return ranges (replacing the fixed-return band) | 6 | 1 | 50% | 3 | 1.0 | Later |
+| L9 | College / Trump Account savings projection for a child (follows M8) | 3 | 1 | 50% | 2 | 0.75 | Later |
 | L8 | Optional saved scenarios (requires accounts and storage: out of MVP by constraint) | — | — | — | — | — | Won't (MVP) |
 
-**MVP build order:** M1 → M5 → M3 → M2 → M4 → M6 → M7 if time allows. M1 is built first because every other module reads its data.
+**MVP build order:** M1 → M5 → M3 → M2 → M4 → M6 → M7 if time allows. M1 is built first because every other module reads its data. **M8** comes after M7. It reuses the M1 snapshot, the M2 baseline payoff schedule and the M7 `agi` input.
+
+M8's reach is 4 because only part of the audience is planning a child within 0–10 years. Its impact is 2 because the decision is large and hard to reverse, and the module catches the pitfall of unpaid leave. Confidence is 80% because the tax rules are verified but cost data varies widely by location.
 
 ---
 
@@ -431,6 +467,250 @@ The first incomplete step is highlighted and links to its module.
 - **AC7.4** Given AGI $8,000, then RAP = **$10.00**. Given AGI $25,000 and 2 dependents, RAP = max(10, 41.67 − 100) = **$10.00**.
 - **AC7.5** Every RAP view shows "Estimate, rules changed July 2026; confirm at StudentAid.gov" and the date the rules were last verified.
 
+### 5.8 M8: Planning for a Baby (Should)
+
+**Purpose.** For someone considering a first child in the next 0–10 years, M8 shows three things:
+1. What a typical month looks like after the baby arrives and leave ends.
+2. The cash needed to get through birth, unpaid or partly paid leave and the first year without going onto a credit card. This is the **baby-ready fund**.
+3. How the arrival date changes the monthly saving needed. A later date can mean more months to save, and debts already paid off.
+
+The page question is *"What would a baby do to my budget, and how much should I save first?"* Module registration: ID `baby`, number 8, path `/baby`, nav label "Baby budget", title "Planning for a baby".
+
+**Scope.** One child, 2026 U.S. federal rules, the saving period before arrival plus the first 12 months after it. The wording is inclusive: "when the baby arrives" covers birth and adoption, and leave is the user's own leave, whichever parent the user is.
+
+**Inputs.** From M1: `th`, `rent`, `ess` and the debts. From M7: `agi`, which defaults to `sal` as it does today. Primary fields go at the top of the form. The fields marked "More" go in a collapsed "More assumptions" group.
+
+| Name | Param | Unit | Default | Min | Max | Notes and source (§2.3) |
+|---|---|---|---|---|---|---|
+| Baby arrives in | `bby` | months from now | 24 | 0 | 120 | Slider with step 1. 0 means arriving this month, with no saving period. |
+| Childcare | `chc` | $/mo | 1,250 | 0 | 10,000 | Full-time infant center care, about $15,000/yr (Child Care Aware 2025). Help text: "Prices vary a lot by area. Use a local quote, or 0 if a parent or relative will provide care." |
+| Other baby costs | `bco` | $/mo | 500 | 0 | 5,000 | Diapers, formula or food, clothing and supplies (BabyCenter 2025). |
+| Added health insurance | `bhp` | $/mo | 243 | 0 | 3,000 | Moving from single to employee-plus-one coverage (MEPS-IC 2024: (4,707 − 1,789) ÷ 12). Help text: "Check your plan's premium for adding a child." |
+| One-time costs | `bot` | $ | 4,550 | 0 | 100,000 | Birth out of pocket $3,200 (Peterson-KFF) plus nursery and gear $1,350 (BabyCenter). Help text: "Your plan's out-of-pocket maximum is a realistic ceiling for the birth." |
+| Your weeks of leave | `lvw` | weeks | 12 | 0 | 52 | 12 is the FMLA length. |
+| Pay during leave | `lvp` | % of take-home | 0 | 0 | 100 | Step 5. Help text: "From your employer, short-term disability or a state program. 0% means unpaid." |
+| Your share of baby costs | `shr` | % | 50 | 0 | 100 | Step 5. Help text: "50% if you split costs evenly with a partner, 100% if you'd cover them alone." It applies to every baby cost and every tax benefit. It does not apply to your lost pay during leave. |
+| Already set aside for the baby (More) | `bfs` | $ | 0 | 0 | 1,000,000 | Separate from the emergency fund (M6). |
+| Employer offers a Dependent Care FSA (More) | `dcf` | toggle `1`/`0` | 0 | — | — | Parsed like `wv`. |
+| Tax filing status (More) | `fs` | enum `s` (single or head of household) / `j` (married filing jointly) | `s` | — | — | Any other value falls back to `s` with an adjustment message. Only the tax-credit thresholds use it. |
+| Approximate AGI (More) | `agi` | $ | = `sal` | — | — | Shared with M7. Help text adds: "Use household AGI if you file jointly." |
+
+Parameter keys are checked against `debtKeyIndex`: none of them is `d` followed by digits. `real`, `ret` and `inf` are not shown on this page. All values are held at today's prices (see F10).
+
+**Config constants.** Each goes in one versioned table with its source URL and "last verified 2026-12-20," and each is listed on "About our numbers."
+
+| Constant | Value |
+|---|---|
+| `CTC2026` | $2,200 per child |
+| `ACTCMax2026` | $1,700 (used in a notice only) |
+| CTC phase-out | $50 per $1,000 (or fraction) of AGI over $200,000 (`s`) or $400,000 (`j`) |
+| `CDCCExpenseLimit1` | $3,000 |
+| CDCC rate schedule | F5 below |
+| `DCFSALimit2026` | $7,500 |
+| `FICARate` | 7.65% |
+| `AssumedMarginalTaxPct` | 22%. This already exists for M3. |
+
+**Formulas.** Money is in cents, and round() is half-up to the cent (§5.0). Notation:
+- s = `shr`/100
+- N = `bby`
+- L = `lvw` × 12 / 52, the leave length in months (12 weeks gives 2.7692)
+- Months 1…N are the saving period. The one-time costs are paid at the end of month N. Months N+1…N+12 are year one, and k = 1…12 indexes them (month m = N + k).
+
+- **F1. Leave fraction.** f_k = clamp(L − (k − 1), 0, 1). With 12 weeks: f₁ = 1, f₂ = 1, f₃ = 10/13 ≈ 0.7692, and f₄ onward = 0.
+- **F2. Lost pay.** lost_k = round(`th` × (1 − `lvp`/100) × f_k).
+- **F3. Free cash flow by month.** FCF_m = `th` − `rent` − `ess` − debtPay_m.
+  - debtPay_m is the total of the **M2 baseline** payments due in month m (minimums only, no rollover; in a debt's payoff month this is its final, smaller payment). Use the existing engine.
+  - As a result, debts paid off before the arrival free up cash. With the defaults, the car loan is paid in month 22 and the card in month 54 (AC2.3).
+  - "Free cash today" = FCF₁.
+- **F4. Baby costs, your share.** baby_k = round(`chc` × (1 − f_k) × s) + round(`bco` × s) + round(`bhp` × s). No childcare is paid while you are on leave.
+- **F5. Tax help, your share.** Each item is computed as an annual amount and spread evenly over every month after arrival. That includes month A when A > N + 12, because these credits recur every year (ruling P-1, 2026-12-20). The UI notes that in reality credits arrive at tax time.
+  - **Child Tax Credit:** CTC = max(0, 2,200 − 50 × ceil(max(0, `agi` − T)/1,000)), where T = 200,000 (`s`) or 400,000 (`j`). Monthly: ctc_m = round(CTC × s / 12).
+  - **Credit rate:** rate(`agi`, `fs`) is computed in whole percentage points.
+    1. If `agi` ≤ 15,000, the rate is 50.
+    2. Otherwise, the rate is max(35, 50 − ceil((`agi` − 15,000)/2,000)).
+    3. Then, if `agi` > U, the rate becomes max(20, 35 − ceil((`agi` − U)/step)). U is 75,000 (`s`) or 150,000 (`j`). step is 2,000 (`s`) or 4,000 (`j`).
+  - **Dependent Care FSA:** if `dcf` = 1, FSA = min(7,500, 12 × `chc`) and fsaSave = round(FSA × (22% + 7.65%)). Otherwise FSA = 0 and fsaSave = 0.
+  - **Child and Dependent Care Credit:** CDCC = round(rate/100 × max(0, min(12 × `chc`, 3,000) − FSA)). FSA dollars can't also count toward the credit.
+  - **Child-care tax help, monthly:** care_m = round((fsaSave + CDCC) × s / 12).
+  - **Comparison notice values:** always compute both options, fsaAlt = round(min(7,500, 12×`chc`) × 29.65%) and cdccAlt = round(rate/100 × min(12×`chc`, 3,000)).
+- **F6. Net cash, year-one month k.** net_k = FCF_{N+k} − lost_k − baby_k + ctc_m + care_m.
+- **F7. Baby-ready fund.**
+  - C₀ = −round(`bot` × s), and C_k = C_{k−1} + net_k for k = 1…12.
+  - **Target** = max(0, −min over k = 0…12 of C_k). This is the cash you need on hand at arrival so that year one never dips below $0.
+  - The low point is the earliest k* that reaches the minimum, shown as the date N + k*.
+- **F8. Monthly saving needed.** For N ≥ 1: save = ceil(max(0, Target − `bfs`) / N) to the cent, computed as an integer ceiling division in cents. For N = 0, the page shows "needed now" = max(0, Target − `bfs`) instead.
+- **F9. After-leave month.** A = N + ceil(L) + 1, the first full month back at work. "Free cash after leave" = net at month A. Simulate through month A even if A > N + 12, which happens when `lvw` = 52. If that value is below 0, the budget has an **ongoing shortfall**.
+- **F10. Assumptions.** Prices, pay and taxes are held at today's levels. There are no raises or inflation, the fund earns no interest, there is one child, and federal rules only. The assumptions panel says so.
+- **F11. Timing comparison.** Recompute F3–F9 for N ∈ {12, 24, 36, 60}, plus the user's N if it is not already in the set. This gives at most 5 runs, each under 75 months, which is well inside the §6.1 budget.
+
+**Outputs (stat tiles).**
+- Baby-ready fund (whole dollars).
+- Save per month (with cents), with "until Mon YYYY" as the subtext.
+- Free cash after leave per month, with "vs. $X today" as the subtext.
+- Pay lost during leave (Σ lost_k, whole dollars).
+
+**Headline.** Choose the first case that matches:
+1. FCF₁ < 0: warn "Your essentials and minimums already exceed take-home pay by **$X** a month (X = |FCF₁|). Start with the Snapshot." Link to M1. If N ≥ 1 and save > 0, insert after the first sentence: "So there's no room yet to save the **$S a month** this plan needs." (ruling P-3)
+2. Ongoing shortfall: warn "After leave, your budget would run **$X short every month**." The target is then labeled "covers year one only."
+3. Target = 0: good "**Your budget covers year one** without a baby fund." (ruling P-5)
+4. Target > 0 and `bfs` ≥ Target: good "**You've already set aside enough** for year one."
+5. N = 0: "You'd need **$X set aside now** to get through year one."
+6. Otherwise: "Save **$S a month for N months** to build a $T baby-ready fund."
+
+**Notices** (§5.0 notice component; each is shown only when its condition holds)
+- **FMLA**, always shown: "FMLA job protection usually requires 12 months and 1,250 hours with your employer, at a site with 50+ employees, and the leave is unpaid. Check with HR, especially if you're new in your job."
+- **Paid leave**, when `lvp` = 0: "In 2023 only 27% of workers had paid family leave through work. 13 states and DC have state programs that replace part of your pay. Check your state and your employer's policy."
+- **FSA vs. credit**, when `chc` > 0:
+  - If `dcf` = 0: "If your employer offers a Dependent Care FSA (up to $7,500 in 2026), it could save about $fsaAlt a year, compared with a $cdccAlt credit. You can't use both on the same dollars."
+  - If `dcf` = 1: the same sentence, phrased as the chosen option.
+- **RAP link**, when any debt has type `sl`: "On the RAP plan, each dependent lowers your payment by $50/month." This links to `/student-loans` with the current query and `dep` = current value + 1. It does not change this page's numbers.
+- **Match**, when the headline is an ongoing shortfall and M1's match missed = 0: "If you lower your 401(k) below the match cap to make room, you'd give up up to $Y a year in employer match." Y = the match available (§5.1). This links to M3.
+- **Low income**, when `agi` < 35,000: "At lower incomes the Child Tax Credit may be limited to its refundable part (up to $1,700), and the care credit doesn't refund. These estimates may be high."
+- **Saving vs. free cash** (ruling P-3), shown only when **N ≥ 1 and FCF₁ ≥ 0 and save > FCF₁**. It is never shown when N = 0, because the headline already says "needed now". It is never shown when FCF₁ < 0, because headline case 1 carries the message. Warn "That's more than your free cash today ($X). A later date, lower costs or paid leave would close the gap."
+- **Trump Account**, an info notice: "Children born 2025–2028 who are U.S. citizens with an SSN may get a one-time $1,000 federal deposit in a Trump Account (elect it on IRS Form 4547). It goes to the child's account, so it isn't counted here." This links to the IRS FAQ.
+- **Emergency fund**, an info notice: "This fund is on top of your emergency fund." This links to M6.
+
+**Visualizations**
+1. **Your month: today vs. after leave.** A stacked horizontal `BarChart` with 2 rows.
+   - The "Today" row has segments for rent, other essentials, debt minimums (debtPay₁) and free cash (FCF₁). It sums to `th`.
+   - The "After leave (Mon YYYY)" row is month A. It has segments for rent, other essentials, debt payments (debtPay_A), childcare, other baby costs + insurance, and free cash. It sums to `th` + ctc + care, and the row label says "take-home + $Z tax help."
+   - If free cash is negative, draw a "Shortfall" segment with a hatched pattern beyond the take-home total.
+   - *Insight:* "Free cash drops from **$1,104 to $393** a month," or "…turns into a **$468 shortfall**." The point is how much room the baby takes, using the user's own budget.
+2. **Year-one cash timeline.** A `LineChart` over months 0…N+12, with two series:
+   - (a) "Saving $S/month" (solid, filled): start at `bfs`, add `save` in months 1…N, subtract the one-time cost at month N, then add net_k.
+   - (b) "With no baby fund" (dashed): start at `bfs`, add no saving, then apply the same one-time cost and net_k.
+
+   Markers go at arrival (month N), at leave end (month N + ceil(L)) and at the low point of (b), labeled "−$X (Mon YYYY)". A $0 reference line is included. *Insight:* "Without a fund you'd be **$10,165 short by Mon YYYY**, most likely on a credit card," or, for (a), "the fund carries you through leave." The point is that unpaid leave, not diapers, is the cash crunch.
+3. **What the baby-ready fund covers.** A `WaterfallChart` summing through the low point k*. The steps are:
+   - +one-time costs (your share)
+   - +pay lost during leave (Σ lost_k)
+   - +baby costs during this period (Σ baby_k)
+   - The free-cash step, F = Σ FCF_{N+k} (ruling P-4). If F ≥ 0, the label is "Your usual free cash" and the value is −F. If F < 0, the label is "Your budget shortfall" and the value is +|F|.
+   - −tax help (Σ (ctc_m + care_m))
+   - = Target, as a total bar
+
+   Each sum runs over k = 1…k*. When k* = 0, only the one-time step and the total are drawn. If Target = 0, show the text "No fund needed: your budget covers year one" instead of the chart. *Insight:* "**Unpaid leave is the biggest piece: $10,800.**" The sentence names the largest positive step.
+4. **When should the baby arrive?** A horizontal grouped `BarChart` with one row per timing from F11: "In 1 year", "In 2 years (you)" and so on. It has two series, "Save per month" and "Free cash after leave", plus a `RefLine` at FCF₁ labeled "Free cash today." The point is that time helps twice: more months to save, and fewer debts.
+
+   - **Insight (ruling P-2).** The insight always compares the **12-month and 36-month rows**, which are always present in F11.
+     - The first sentence is "Waiting from 1 to 3 years cuts the monthly saving from **$S₁₂ to $S₃₆**."
+     - Let A₁₂ and A₃₆ be the after-leave months (F9) of those two runs. Let D = debtPay at A₁₂ − debtPay at A₃₆, and let P be the set of debts whose M2 baseline payoff month p satisfies A₁₂ ≤ p < A₃₆.
+     - If D ≥ $1 and P is not empty, append a second sentence. With exactly one debt in P, it reads "Paying off your {lower(debt name)} first adds **$D/month** of room." With more than one, it reads "Debts paid off by then add **$D/month** of room."
+     - Otherwise there is no second sentence. This is correct behavior: for example, with `lvw` = 52 the car loan is already gone at A₁₂ = 25.
+     - If the 12-month row has no saving (Target − `bfs` ≤ 0 in both runs), drop the first sentence and use "Time to save matters less here: your plan is already covered."
+   - **The user's row when N = 0 (QA-M8-02, confirmed).** The row is labeled "Now (you)". It draws **no** "Save per month" bar; it is omitted, not drawn as a $0 bar. The row label carries the amount: "Now (you): **$X needed now**," where X = max(0, Target − `bfs`) in whole dollars. The "Free cash after leave" bar is drawn as usual. In the data table, the save cell reads "— ($X needed now)."
+
+Every chart follows §5.0 and §6.2: title and desc, a data table with every line item (including ctc_m, care_m and lost_k per month for chart 2), and responsive variants.
+
+**Assumptions panel ("How we calculate this").** It covers F1–F11 in plain language. It also says:
+- Leave pay is applied to take-home pay as an approximation; state programs pay a percentage of gross wages.
+- Credits are spread monthly.
+- The CDCC is nonrefundable, and the estimate assumes you owe enough federal tax to use it.
+- Costs and pay are in today's prices.
+- Every constant is shown with its source.
+
+**Acceptance criteria.** Unless stated otherwise, these use the M1 defaults (take-home $3,900, rent $1,400, other essentials $900, the three default debts, salary and AGI $60,000) and the M8 defaults (N = 24, childcare $1,250, other $500, insurance $243, one-time $4,550, 12 weeks at 0%, share 50%, saved $0, no FSA, single). Tolerance: ±$0.01 for monthly lines, and §5.0 tolerance for totals.
+- **AC8.1 Tax help.** Given the defaults, then:
+  - The credit rate is 35% and the CDCC is $1,050/yr.
+  - The CTC is $2,200/yr.
+  - ctc_m = **$91.67**, care_m = **$43.75**, and tax help = **$135.42/mo**.
+- **AC8.2 Credit rate schedule.** Given `fs`=`s`, then rate(15,000) = 50, rate(16,000) = 49, rate(43,000) = 36, rate(43,001) = 35, rate(75,000) = 35, rate(80,000) = 32, rate(103,000) = 21 and rate(103,001) = 20. Given `fs`=`j`, then rate(80,000) = 35, rate(160,000) = 32 and rate(206,001) = 20.
+- **AC8.3 CTC phase-out.** Given AGI $210,000 and `s`, then CTC = $1,700. Given AGI $210,000 and `j`, then CTC = $2,200.
+- **AC8.4 Year-one months.** Given the defaults, then:
+  - FCF₁ = $1,104.02. FCF in months 25–36 = **$1,254.02**, because the car loan was paid off in month 22.
+  - Lost pay is $3,900.00, $3,900.00 and **$3,000.00** in months 25, 26 and 27, for a total of **$10,800**.
+  - Childcare in month 27 = **$144.23**.
+  - net₁ = net₂ = **−$2,882.06** and net₃ = **−$2,126.29**.
+  - Months 28–36 have net = **$392.94**.
+- **AC8.5 Baby-ready fund.** Given the defaults, then:
+  - C₀ = −$2,275.00, and the low point is month 27.
+  - Target = **$10,165.41**, displayed as $10,165.
+  - Save per month = **$423.56** for 24 months.
+  - The headline reads "Save $423.56 a month for 24 months to build a $10,165 baby-ready fund."
+- **AC8.6 Chart 1.** Given the defaults, then:
+  - The Today row is $1,400 / $900 / $495.98 / $1,104.02.
+  - The After-leave row (month 28) is $1,400 / $900 / $345.98 / $625.00 / $371.50 / **$392.94**, which totals $4,035.42 = $3,900 + $135.42.
+  - The insight reads "Free cash drops from $1,104 to $393 a month."
+- **AC8.7 Chart 2.** Given the defaults, then:
+  - Series (b) reaches **−$10,165.41** at month 27.
+  - Series (a) peaks at $10,165.44 in month 24, before the one-time cost, and bottoms at **$0.03** in month 27.
+  - Series (a) ends at **$3,536.49** in month 36 ($0.03 + 9 × $392.94).
+- **AC8.8 Chart 3.** Given the defaults, then the waterfall steps are +$2,275.00, +$10,800.00, +$1,258.73, −$3,762.06 and −$406.26, and the total bar is **$10,165.41**. The insight names unpaid leave, $10,800.
+- **AC8.9 Timing (chart 4).** Given the defaults, then:
+
+  | Arrives | Target | Save per month | Free cash after leave |
+  |---|---|---|---|
+  | 1 yr | $10,615.41 | **$884.62** | $242.94 |
+  | 2 yrs (you) | $10,165.41 | **$423.56** | $392.94 |
+  | 3 yrs | $10,165.41 | **$282.38** | $392.94 |
+  | 5 yrs | $9,805.41 | **$163.43** | **$512.94** |
+
+  The reference line is at $1,104.02. A₁₂ = 16 and A₃₆ = 40. The car loan's payoff month (22) is in [16, 40), and D = $495.98 − $345.98 = $150. The insight reads exactly: "Waiting from 1 to 3 years cuts the monthly saving from $884.62 to $282.38. Paying off your car loan first adds $150/month of room."
+- **AC8.10 Solo costs.** Given `shr` = 100, then:
+  - Tax help = $270.83 and free cash after leave = **−$468.15**.
+  - The headline is the ongoing-shortfall warning with "$468.15 short every month."
+  - Target = **$17,506.26**, labeled as covering year one only, and save = **$729.43**.
+- **AC8.11 Paid leave.** Given `lvp` = 100, then lost pay = $0, every net_k > 0, Target = **$2,275.00** (one-time costs only) and save = **$94.80**. The paid-leave notice is hidden.
+- **AC8.12 No leave.** Given `lvw` = 0, then childcare is $625.00 from month 25 and Target = $2,275.00.
+- **AC8.13 FSA.** Given `dcf` = 1, then:
+  - FSA = $7,500, fsaSave = **$2,223.75**/yr, CDCC = $0, care_m = **$92.66** and free cash after leave = **$441.85**.
+  - Given `dcf` = 0, the FSA notice reads "about $2,224 a year, compared with a $1,050 credit."
+- **AC8.14 Arriving now.** Given `bby` = 0, then:
+  - There is no saving period.
+  - Target = **$10,615.41**, because the car loan is still being paid in months 1–3.
+  - The headline reads "You'd need $10,615 set aside now."
+  - Chart 2 starts at month 0 at −$2,275.00 for both series.
+- **AC8.15 Already saved.** Given `bfs` = 12,000, then save = $0.00, and the headline is "You've already set aside enough for year one."
+- **AC8.16 No childcare.** Given `chc` = 0, then CDCC = $0, care_m = $0, the FSA notice is hidden and childcare is $0 in every month.
+- **AC8.17 Year of leave.** Given `lvw` = 52, then L = 12. Every year-one month has f = 1 and childcare $0. A = N + 13, the simulation includes month 37, and free cash after leave is taken from month 37.
+  - Free cash after leave = **$392.94**. It includes tax help (P-1); without it, the value would be $257.52.
+  - In chart 4, A₁₂ = 25 and the car loan (paid in month 22) is not in [25, 49), so the insight has **no** debt sentence.
+- **AC8.18 Links and state.**
+  - With the default debts, the RAP notice links to `/student-loans?…&dep=1` and the M8 query is preserved.
+  - With no `sl` debt, the RAP notice is hidden.
+  - Copying the URL reproduces every input and output (as in AC1.4).
+  - Out-of-range values are clamped with a message, for example `bby=200` becomes 120, and `fs=x` gives an adjustment message and uses `s`.
+- **AC8.19 Disclaimer and privacy.** The M8 disclaimer below and the M8 share warning (§6.4) are present on every render, including with JS disabled.
+- **AC8.20 Overspent today (P-3).** Given `th` = 2,500 with the other defaults (N = 24), then:
+  - FCF₁ = −$295.98.
+  - The headline reads "Your essentials and minimums already exceed take-home pay by $295.98 a month," followed by "So there's no room yet to save the $S a month this plan needs."
+  - The "Saving vs. free cash" notice is **absent**.
+  - Given `bby` = 0 with the default `th`, that notice is also absent.
+  - Given the defaults with `chc` = 3,000, it is absent if save ≤ $1,104.02 and present otherwise.
+- **AC8.21 Waterfall shortfall label (P-4).** Given `th` = 2,500 and `bby` = 0, then:
+  - k* = 12 and Target = **$21,352.03**.
+  - The steps are:
+    - +$2,275.00 one-time costs
+    - +$6,923.08 lost pay
+    - +$10,227.23 baby costs
+    - **+$3,551.76 "Your budget shortfall"** (12 × $295.98)
+    - −$1,625.04 tax help
+    - = $21,352.03
+  - Given the defaults, the same step is labeled "Your usual free cash" at −$3,762.06 (AC8.8).
+- **AC8.22 Covered vs. already saved (P-5).** Given `lvp` = 100 and `bot` = 0, then Target = $0.00, the headline is "Your budget covers year one without a baby fund," and chart 3 shows "No fund needed: your budget covers year one." Given `bfs` = 12,000 (Target $10,165.41 > 0), the headline is "You've already set aside enough for year one" (AC8.15).
+- **AC8.23 Timing row when arriving now (QA-M8-02).** Given `bby` = 0, then:
+  - Chart 4 has a row labeled "Now (you): $10,615 needed now" with no "Save per month" bar, and its "Free cash after leave" bar is drawn.
+  - The table cell reads "— ($10,615 needed now)."
+  - The insight still compares the 12-month and 36-month rows ($884.62 to $282.38).
+
+**Edge cases** (covered above unless noted)
+- Negative free cash today (AC1.3 inputs): the headline warns, and the target is still computed.
+- No debts (`dx=1`): debtPay = 0.
+- `shr` = 0: only lost pay and the user's own essentials count.
+- AGI = 0: rate = 50, and the low-income notice appears.
+- A debt payoff month that falls inside year one uses that month's final payment (F3).
+- N + 13 > 600 cannot happen, because N ≤ 120.
+
+**Non-goals (M8)**
+- Medical, fertility, pregnancy or adoption advice. The tool gives no guidance on health choices or on feeding choices (formula vs. breastfeeding). Users enter their own costs.
+- A college-savings (529) projection. It runs 18 years, it competes with the user's own retirement saving, which the ladder (§5.1) puts first, and it would make the module twice as large. It is deferred to the Later list (L9).
+- Second or later children, twins, and the costs of years 2–17. The page states "for one child, first year."
+- State taxes, state child tax credits, a state paid-leave benefit calculator (Q8), the employer-insurance plan choice, life-insurance needs and housing moves.
+- Writing the dependent into other modules automatically. M7 is reached only through the link.
+- Eligibility determinations. The page does not say "you qualify" for FMLA, state leave or any credit. It says "may" and links to the authority.
+
+**Disclaimer (M8, shown above the results in addition to the §6.5 footer).** *"Planning estimate only. This is not medical, tax, legal or financial advice. Costs vary widely by location, insurance plan and family. Leave, FSA and tax-credit eligibility depend on your employer, your state and IRS rules (2026 figures, last verified 2026-12-20). Check with HR, your state's paid-leave program and IRS.gov before deciding."*
+
 ---
 
 ## 6. Non-functional requirements
@@ -462,6 +742,7 @@ The first incomplete step is highlighted and links to its module.
 - **No accounts, no PII collection, no storage of inputs.** Inputs live only in the URL and the request.
 - Request logs must **not** record query strings. Only path, status and latency are logged.
 - The UI warns before sharing: "Your numbers are in this link. Anyone with the link can see them."
+- **M8 (family planning is sensitive):** the share warning on `/baby` adds "This link shows that you're planning for a baby." The page `<title>` stays generic ("Planning for a baby"), with no amounts in it. As everywhere, query strings are never logged; only the path `/baby`, status and latency are.
 - No third-party analytics scripts or trackers. Metrics come from first-party, aggregated, query-string-free event counts (section 7).
 - Security headers:
   - Strict CSP with no inline script unless it is hashed.
@@ -475,7 +756,8 @@ The first incomplete step is highlighted and links to its module.
 - Every page has a persistent footer: *"Educational tool only, not financial, tax, investment or legal advice. Results are estimates based on the assumptions shown and are not guarantees of future returns. Consider talking to a qualified professional."*
 - Return assumptions are always visible near investment charts, with the text "Returns are not guaranteed; markets can lose value."
 - No product recommendations, affiliate links or advertising in the MVP. The tool stays neutral, which sets it apart from the competitors in section 2.2.
-- Each data constant (contribution limits, RAP tiers, default rates) shows its source and "last verified" date on an "About our numbers" page.
+- Each data constant (contribution limits, RAP tiers, default rates, and the M8 tax constants and cost defaults) shows its source and "last verified" date on an "About our numbers" page.
+- M8 also shows its own disclaimer above its results (§5.8).
 
 ### 6.6 Quality
 - Each acceptance-criteria example in section 5 becomes an automated table-driven Go test. Golden SVG snapshot tests cover each chart.
@@ -496,6 +778,7 @@ These are measured without PII, using first-party aggregate counters only.
 | Share rate | "Copy link" clicks per 100 sessions | 5 or more |
 | Action intent | Optional one-tap prompt at the end of a module: "Will you change something?" (Yes / Maybe / No) | 40% or more Yes |
 | Comprehension (discovery interviews, n = 5–8/month) | Users can correctly state their next-dollar step and debt-free date after use | 80% or more |
+| M8 comprehension (interviews with users considering a child) | After using M8, the user can state (a) their baby-ready fund target, (b) that leave pay is the largest driver when leave is unpaid, and (c) one lever that changes it (arrival date, leave pay, FSA, childcare choice) | 80% or more |
 | Quality | Acceptance-criteria tests pass; p95 latency met; zero WCAG AA violations in automated (axe) checks | 100% |
 
 ### 7.2 Non-goals (MVP)
@@ -507,6 +790,7 @@ These are measured without PII, using first-party aggregate counters only.
 - Budgeting or transaction tracking (YNAB-style).
 - Native mobile apps.
 - Non-U.S. rules.
+- Medical, fertility or eligibility advice (M8). College-savings projections are deferred to **L9, a 529 / Trump Account projection (Later)**.
 
 ---
 
@@ -518,6 +802,16 @@ These are measured without PII, using first-party aggregate counters only.
 4. **Next-dollar ladder threshold.** The high-interest cutoff is 8% (configurable). This needs validation in user interviews and wording review so it reads as educational, not advice.
 5. **Metric collection.** Confirm with Security that counters with no query strings, no IPs and no cookies meet the "no PII" constraint.
 6. **Debt interest convention.** Monthly APR/12 vs. daily simple interest for student loans. The current choice is monthly (simpler and testable), with the difference disclosed. Confirm that is acceptable.
+
+**M8 open questions (added 2026-12-20).** Each has a recommended default. Development proceeds on the default unless the tech lead or Product overrules it.
+
+7. **Default cost share.** Should the default be 50% (a partner splits costs) or 100% (solo)? **Default: 50%.** Most first births are to partnered parents, and 100% is one tap away (AC8.10). Validate in interviews with P4-like users.
+8. **Leave pay default.** Should the default be 0% (conservative; FMLA is unpaid) or a state program's replacement rate? **Default: 0%**, with the paid-leave notice. A state picker with each program's replacement formula is deferred to Later. The rules differ by state, change often and depend on gross pay, which we don't collect.
+9. **Tax rate for FSA savings.** **Default: reuse `AssumedMarginalTaxPct` (22%) + 7.65% FICA**, labeled as an estimate. At $60k single, the true federal marginal rate may be 12%, which would overstate FSA savings by about $750/yr. Revisit if the take-home estimator (Q2) is built.
+10. **Cost defaults from secondary reporting.** The $500/mo other costs and $1,350 gear defaults come from secondary reporting of BabyCenter's 2025 survey. **Default: ship them as labeled planning numbers.** Product will verify against the primary BabyCenter page or a government source before launch. Childcare, birth and insurance defaults are from primary sources.
+11. **Inflation over the wait.** **Default: hold everything at today's prices** (F10). Pay and costs are both flat, so the comparison stays consistent. Childcare inflation has been running above CPI, so the assumptions panel says so.
+12. **Dependents in M7.** Should M8 set `dep` for M7 automatically? **Default: no.** M8 links to M7 with `dep` + 1, which keeps each module's inputs independent and testable.
+13. **When credits arrive.** **Default: spread the CTC and care help evenly over year one** (F5), with a note that they actually arrive at tax time unless withholding is adjusted (Form W-4). An alternative would be a lump sum in the April after arrival, which is more accurate but makes the low point depend on the calendar month. We can revisit after interviews.
 
 ## 9. Decisions on open questions (tech lead, 2026-12-19)
 1. **RAP principal match**: not implemented in MVP. M7 shows the standard 10-year payment and the RAP base payment (AGI tiers, −$50/dependent, $10 floor) only, with a visible note that the principal match/interest waiver are omitted pending the final rule.

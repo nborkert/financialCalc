@@ -16,6 +16,10 @@
 //   - M6 [EmergencyFund]: time to target, coverage, saving-rate comparison.
 //   - M7 [CompareLoanPlans] (also [StandardPayment], [RAPRules.Payment]):
 //     10-year standard vs. RAP base payment.
+//   - M8 [PlanBaby] (also [BabyRules.ChildTaxCredit], [BabyRules.CareCreditRate]):
+//     year one with a baby: leave, baby costs, 2026 tax help, the baby-ready
+//     fund, the monthly saving and the 1/2/3/5-year timing comparison. It
+//     reuses [SimulateBaseline] for each month's debt payments.
 //
 // Every module takes a typed input struct and returns a result that holds
 // the clamped input actually used, the list of [Adjustment]s made to it,

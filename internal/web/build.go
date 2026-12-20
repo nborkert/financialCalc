@@ -32,6 +32,8 @@ func init() {
 			m.build = buildEmergency
 		case "loans":
 			m.build = buildLoans
+		case "baby":
+			m.build = buildBaby
 		}
 	}
 }

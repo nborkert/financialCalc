@@ -163,3 +163,72 @@ Criteria marked "UI" have parts that live in the web layer (wording, markers, li
 - `internal/finance/qa_invariants_test.go`: differential, invariant, metamorphic and cross-module tests.
 - `internal/finance/qa_adversarial_test.go`: NaN/Inf/extremes, clamps, caps, performance, parsing, and DEFECT-2 through DEFECT-5.
 - `internal/finance/qa_race_on_test.go`, `qa_race_off_test.go`: a build-tag constant so the timing check is skipped under `-race`.
+
+---
+
+## M8: Planning for a Baby (QA pass 2026-12-20)
+
+**Scope.** `internal/finance/baby.go` (`PlanBaby`, `BabyRules`), checked against PRD §5.8 F1–F11, §5.0 and §8 Q7–Q13.
+
+**Method.** QA wrote its own exact-decimal reference model (Python `Decimal`, half-up) from the PRD text alone. It covers the M2 minimums-only baseline, F1–F11, and the 1/2/3/5-year timing runs. We then:
+- hand-derived every AC8.x figure;
+- checked the PRD's own numbers against its formulas;
+- ran a differential of 900 random scenarios through HTTP against the model, comparing target, save, free cash after leave and lost pay for the user's N and all four timing rows. There were **0 mismatches**.
+
+43 of those scenarios are frozen as `qaBabyOracle` in `internal/finance/qa_baby_test.go`. They include 16 random scenarios with debts paid off inside the saving period and inside year one.
+
+**PRD self-consistency.** Every number in AC8.1–AC8.17 matches the PRD's own formulas. These include C₀ = −2,275.00, the C_k path to −10,165.41 at k = 3, save = ceil(1,016,541/24) = 42,356¢, and the AC8.9 table. We found no arithmetic errors. Wording and ambiguity issues are listed below as P-1 to P-5.
+
+**2026 tax rules (verified as the PRD states them).**
+- **CTC:** $2,200, less $50 per $1,000 or fraction over $200k (s) or $400k (j). For example, $200,000.01 gives $2,150 and $243,000.01 gives $0.
+- **CDCC:** 50% at AGI ≤ $15k, then −1 point per $2k down to 35%, then above $75k (s) / $150k (j) −1 point per $2k (s) / $4k (j) down to 20%. Every breakpoint was tested ±1¢.
+- **Expense limit and FSA:** the $3,000 one-child limit applies. DCFSA = min($7,500, 12·chc) and is excluded from the CDCC base. FSA savings use 22% + 7.65%.
+- **Share %:** it applies to one-time costs, all monthly costs, ctc_m and care_m, and never to lost pay. We confirmed this with `shr` = 0 (target $7,037.94, which is one-time $0 plus lost pay − FCF) and with `shr` = 33/67.
+
+### Traceability (engine)
+
+| AC | Test (`internal/finance/qa_baby_test.go`) | Result |
+|---|---|---|
+| AC8.1 | `TestQA_AC8_1_TaxHelp` | Pass |
+| AC8.2 (+16 boundary points) | `TestQA_AC8_2_CreditRateSchedule` | Pass |
+| AC8.3 (+11 points) | `TestQA_AC8_3_ChildTaxCreditPhaseOut` | Pass |
+| AC8.4 | `TestQA_AC8_4_YearOneMonths` | Pass |
+| AC8.5 | `TestQA_AC8_5_Fund` | Pass |
+| AC8.6 (engine) | `TestQA_AC8_6_AfterLeaveRow` | Pass |
+| AC8.7 | `TestQA_AC8_7_Timeline` | Pass |
+| AC8.8 | `TestQA_AC8_8_Waterfall` | Pass |
+| AC8.9 | `TestQA_AC8_9_Timing` | Pass |
+| AC8.10 | `TestQA_AC8_10_Solo` | Pass |
+| AC8.11 | `TestQA_AC8_11_PaidLeave` | Pass |
+| AC8.12 | `TestQA_AC8_12_NoLeave` | Pass |
+| AC8.13 | `TestQA_AC8_13_FSA` | Pass |
+| AC8.14 | `TestQA_AC8_14_ArrivingNow` | Pass |
+| AC8.15 (±1¢ at target) | `TestQA_AC8_15_AlreadySaved` | Pass |
+| AC8.16 | `TestQA_AC8_16_NoChildcare` | Pass |
+| AC8.17 | `TestQA_AC8_17_YearOfLeave` | Pass |
+| Clamps (AC8.18 engine side) | `TestQA_M8_EngineClamp` | Pass |
+| F6–F8 invariants, and "saving the fund never dips below $0" | `TestQA_M8_Invariants` | Pass |
+| Reference model, 43 scenarios | `TestQA_M8_ReferenceModel` | Pass |
+
+**Engine defects: none found.**
+
+### PRD issues (for Product)
+
+- **P-1 (F9 / AC8.17):** when `lvw` = 52, A = N + 13 is outside year one. F5 spreads tax help over "every year-one month", so it is ambiguous whether net₁₃ includes ctc_m + care_m. The engine includes them ($392.94). If it excluded them, the result would be $257.52.
+- **P-2 (chart 4 insight):** the PRD says the debt sentence appears "when a debt payoff falls between the two compared arrival dates". AC8.9 says "between 1 and 2 years", but the insight compares 1 and 3 years. The engine compares the after-leave months, so with `lvw` = 52 the car payoff in month 22 is not mentioned, even though it falls between arrivals 12 and 36.
+- **P-3 ("Saving vs. free cash" notice):** "save > FCF₁" is always true when FCF₁ < 0, and it is undefined for N = 0. The PRD should say whether to show the notice under the overspent headline. See web QA-M8-04.
+- **P-4 (chart 3):** when free cash is negative, "−your usual free cash" becomes a *positive* step labeled "Your usual free cash". For example, `th` = 2,500, `bby` = 0 gives +$3.6k. Suggested label: "Budget shortfall".
+- **P-5 (headline case 3):** with Target = 0 and `bfs` = 0, the page reads "You've already set aside enough". Suggested wording: "Your budget covers year one".
+
+### Re-verification after the fix pass (2026-12-20)
+
+- **PRD rulings P-1 to P-5 are adopted in §5.8.**
+  - QA re-derived the changed ACs. AC8.9's exact sentence: A₁₂ = 16, A₃₆ = 40, car payoff 22 ∈ [16, 40), D = $150.
+  - AC8.17: $392.94 with tax help (P-1); A₁₂ = 25, so there is no debt sentence.
+  - AC8.21: k* = 12, target $21,352.03; steps +2,275.00, +6,923.08, +10,227.23, +3,551.76 "Your budget shortfall", −1,625.04.
+  - AC8.22 and AC8.23 as stated.
+  - The PRD's numbers agree with its formulas.
+- **New engine tests:** `TestQA_AC8_21_WaterfallShortfall` and `TestQA_AC8_9_17_TimingNote` (freed debt = car, D = $150; none at `lvw` = 52; `Covered` with `bfs` = 12,000). Both pass.
+- **Reference model:** extended with the P-2 timing rule (debts with baseline payoff p ∈ [A₁₂, A₃₆) and D ≥ $1), P-3 headline/notice and P-4 labels. 900 random HTTP scenarios gave **0 mismatches**: 309 one-debt sentences, 49 multi-debt and 247 "covered" insights.
+- The 43-row `qaBabyOracle` is unchanged and passes.
+- **Engine defects: still none.**

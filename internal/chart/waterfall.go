@@ -30,6 +30,10 @@ type WaterfallChart struct {
 	Responsive bool
 	Steps      []Step
 	Format     Format
+	// LabelLane draws each step's label on its own line above the bar,
+	// full width, whenever a label wouldn't fit the side column (typically
+	// on the narrow variant). Wide layouts that fit are unchanged.
+	LabelLane bool
 }
 
 type wstep struct {
@@ -99,6 +103,18 @@ func Waterfall(c WaterfallChart) template.HTML {
 		hi = 1
 	}
 	labelColW = math.Min(labelColW+10, W*0.38)
+	lanes := false
+	if c.LabelLane {
+		for _, s := range st {
+			if fitText(s.label, fsBase, labelColW-8) != s.label {
+				lanes = true
+			}
+		}
+	}
+	laneH := 0.0
+	if lanes {
+		labelColW, laneH = 0, 17
+	}
 	left := labelColW
 	right := valW + 10
 	if lo < 0 {
@@ -110,11 +126,15 @@ func Waterfall(c WaterfallChart) template.HTML {
 	top := 6.0
 	var b strings.Builder
 	// zero line
-	H := top + float64(len(st))*rowH + 6
+	H := top + float64(len(st))*(rowH+laneH) + 6
 	b.WriteString(`<line class="fc-axis" x1="` + f(vx(0)) + `" y1="` + f(top) + `" x2="` + f(vx(0)) + `" y2="` + f(H-6) + `" stroke="currentColor" stroke-opacity="0.35"/>`)
 	for i, s := range st {
-		y := top + float64(i)*rowH + (rowH-thick)/2
-		text(&b, 0, y+thick/2+4, "", "", fitText(s.label, fsBase, labelColW-8))
+		y := top + float64(i)*(rowH+laneH) + laneH + (rowH-thick)/2
+		if lanes {
+			text(&b, 0, y-5, "", attrHalo, fitText(s.label, fsBase, W))
+		} else {
+			text(&b, 0, y+thick/2+4, "", "", fitText(s.label, fsBase, labelColW-8))
+		}
 		a, z := vx(s.v0), vx(s.v1)
 		x0, w := math.Min(a, z), math.Abs(z-a)
 		cls := `class="fc-pos" fill="` + PaletteLight[0] + `"`
@@ -133,7 +153,7 @@ func Waterfall(c WaterfallChart) template.HTML {
 		// connector to next row
 		if i < len(st)-1 {
 			nx := vx(s.v1)
-			b.WriteString(`<line x1="` + f(nx) + `" y1="` + f(y+thick) + `" x2="` + f(nx) + `" y2="` + f(y+rowH) +
+			b.WriteString(`<line x1="` + f(nx) + `" y1="` + f(y+thick) + `" x2="` + f(nx) + `" y2="` + f(y+rowH+laneH) +
 				`" stroke="currentColor" stroke-opacity="0.45" stroke-dasharray="2 2" class="fc-axis"/>`)
 		}
 		end := math.Max(a, z)

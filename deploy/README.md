@@ -55,12 +55,29 @@ export RUNTIME_SA="fpp-runtime@${PROJECT_ID}.iam.gserviceaccount.com"
 #    Cloud Run, and acts as the runtime account. Nothing else.
 gcloud iam service-accounts create fpp-build --display-name="First Paycheck Cloud Build"
 export BUILD_SA="fpp-build@${PROJECT_ID}.iam.gserviceaccount.com"
-for role in roles/run.admin roles/artifactregistry.writer roles/logging.logWriter roles/storage.objectViewer; do
+for role in roles/run.admin roles/artifactregistry.writer roles/logging.logWriter; do
   gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:${BUILD_SA}" \
     --role="$role" --condition=None
 done
+# Read access to the uploaded source only: the Cloud Build source bucket,
+# not every bucket in the project. (`gcloud builds submit` would create this
+# bucket on first use; create it now so it can be granted.)
+gcloud storage buckets describe "gs://${PROJECT_ID}_cloudbuild" --format=none 2>/dev/null ||
+  gcloud storage buckets create "gs://${PROJECT_ID}_cloudbuild" --location=us --uniform-bucket-level-access
+gcloud storage buckets add-iam-policy-binding "gs://${PROJECT_ID}_cloudbuild" \
+  --member="serviceAccount:${BUILD_SA}" --role=roles/storage.objectViewer
 gcloud iam service-accounts add-iam-policy-binding "$RUNTIME_SA" \
   --member="serviceAccount:${BUILD_SA}" --role=roles/iam.serviceAccountUser
+```
+
+**Set up before this change?** Earlier versions of this step granted
+`storage.objectViewer` on the whole project. Switch to the bucket grant: run
+the two `gcloud storage buckets` commands above, then remove the project-wide
+grant:
+
+```sh
+gcloud projects remove-iam-policy-binding "$PROJECT_ID" \
+  --member="serviceAccount:${BUILD_SA}" --role=roles/storage.objectViewer --condition=None
 ```
 
 Why a dedicated build account: if you don't name one, Cloud Build uses the
@@ -71,7 +88,8 @@ which doesn't exist until the Compute Engine API is enabled. Without it,
 default account is also shared by the whole project and is sometimes an
 Editor. The roles above are all the build needs: `logWriter` for build logs
 (`cloudbuild.yaml` sets `logging: CLOUD_LOGGING_ONLY`, which a user-specified
-build account requires) and `objectViewer` to read the uploaded source.
+build account requires) and `objectViewer`, on the source bucket only, to
+read the uploaded source.
 
 > **Using the default build account instead:** leave `BUILD_SA` unset when
 > you deploy. Run `gcloud builds get-default-service-account` to see which
@@ -149,7 +167,16 @@ Accounts and what each may do:
 | `fpp-build` | `iam.serviceAccountUser` | the `fpp-killswitch` account only |
 
 Nobody else can call the kill switch: it is deployed with
-`--no-allow-unauthenticated`. It can never make the site public again.
+`--no-allow-unauthenticated`. It acts only on notifications from the budget
+you name with `BUDGET_ID` and ignores (logs and acknowledges) all others.
+
+The kill switch's code only ever removes public access; it never adds a
+member. Be aware that the permission it holds, `run.services.setIamPolicy`
+on the site, technically allows rewriting the site's whole IAM policy, so
+anyone who stole the kill switch's token could also grant access. That
+would take code execution in the kill switch or token theft, and it still
+couldn't deploy code (it can't act as `fpp-runtime`). This is an accepted
+risk; an org policy such as `iam.allowedPolicyMemberDomains` narrows it.
 
 One-time setup (after steps 1–6 and a first deploy of the site):
 
@@ -179,11 +206,25 @@ gcloud iam service-accounts add-iam-policy-binding "$PUSH_SA" \
 The last binding lets Pub/Sub sign push requests as `fpp-budget-push`. Only
 projects created before April 2021 need it, but it's harmless on newer ones.
 
-Then deploy it. Run this again after any change to `cmd/killswitch`:
+Find your budget's id (the last part of its resource name, a UUID):
 
 ```sh
-PROJECT_ID=my-project BUILD_SA=fpp-build@my-project.iam.gserviceaccount.com deploy/deploy-killswitch.sh
+gcloud billing budgets list --billing-account=XXXXXX-XXXXXX-XXXXXX \
+  --format='table(displayName, name.basename())'
 ```
+
+Then deploy it with that id. Run this again after any change to
+`cmd/killswitch`:
+
+```sh
+PROJECT_ID=my-project BUDGET_ID=<budget id> \
+  BUILD_SA=fpp-build@my-project.iam.gserviceaccount.com deploy/deploy-killswitch.sh
+```
+
+`BUDGET_ID` is required. The script checks that it looks like a budget id
+(36 characters of `0-9`, `a-f` and `-`) and sets it on the kill switch;
+messages whose `budgetId` attribute differs are logged as `ignoring
+notification from another budget` and do nothing.
 
 The script builds and deploys `fpp-killswitch` with Cloud Build, gives
 `fpp-budget-push` permission to call it, and creates or updates the
@@ -207,8 +248,29 @@ gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.serv
   `gcloud billing budgets update BUDGET_ID --billing-account=... --budget-amount=10USD`.
 - **Redeploying the site with `deploy.sh` turns public access back on**
   (`--allow-unauthenticated`), the same as `restore`.
-- **Other budgets on the topic:** the kill switch acts on any budget that
-  publishes to `fpp-budget`. Point only this project's budget at it.
+- **Other budgets on the topic:** the kill switch acts only on `BUDGET_ID`.
+  If you replace the budget, redeploy with the new id, or the new budget's
+  notifications are ignored.
+
+**Optional hardening**
+
+- **Internal ingress.** The kill switch is deployed with `--ingress=all`
+  and relies on Cloud Run IAM alone. To also block traffic from outside
+  Google Cloud, redeploy it with `--ingress=internal` (Pub/Sub push from the
+  same project counts as internal). Then confirm delivery still works: the
+  next notification should log `under budget; no action`. If it doesn't,
+  switch back to `--ingress=all`.
+- **Alert when it acts.** Add a log-based alert on the kill switch's
+  `over budget: public access removed` and `removing public access failed`
+  messages, so you hear about it without reading logs:
+
+  ```sh
+  gcloud logging metrics create fpp-killswitch-acted \
+    --log-filter='resource.type="cloud_run_revision" AND resource.labels.service_name="fpp-killswitch" AND (jsonPayload.message="over budget: public access removed" OR jsonPayload.message:"removing public access failed")'
+  ```
+
+  Then create an alerting policy on that metric in Cloud Monitoring with
+  an email notification channel.
 
 ## Deploy
 

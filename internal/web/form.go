@@ -83,6 +83,21 @@ func (s *Server) buildForm(m *Module, in *Inputs) *Form {
 		sec.Fields = append(sec.Fields, fieldView(k, in))
 	}
 	f.Sections = append(f.Sections, sec)
+	if len(m.More) > 0 {
+		more := FormSection{ID: "f-more", Title: "More assumptions", Collapsible: true, Lede: m.MoreLede}
+		for _, k := range m.More {
+			primary[k] = true
+			fv := fieldView(k, in)
+			if k == "agi" && m.ID == "baby" {
+				fv.Help += " Use household AGI if you file jointly."
+			}
+			more.Fields = append(more.Fields, fv)
+			if fv.Msg != "" {
+				more.Open = true
+			}
+		}
+		f.Sections = append(f.Sections, more)
+	}
 
 	debts := FormSection{ID: "f-debts", Title: "Your debts", ShowDebts: true,
 		Lede: "Up to 8. Set a balance to 0 to remove a row.", Debts: debtRows(in), DebtsMsg: in.MessageFor("debts")}
@@ -135,6 +150,12 @@ func (s *Server) buildForm(m *Module, in *Inputs) *Form {
 	if !primary["wv"] && in.IsSet("wv") {
 		f.Hidden = append(f.Hidden, option{"wv", map[bool]string{true: "1", false: "0"}[in.WaiveInterest]})
 	}
+	if !primary["dcf"] && in.IsSet("dcf") {
+		f.Hidden = append(f.Hidden, option{"dcf", map[bool]string{true: "1", false: "0"}[in.DCFSA]})
+	}
+	if !primary["fs"] && in.IsSet("fs") {
+		f.Hidden = append(f.Hidden, option{"fs", map[bool]string{true: "j", false: "s"}[in.Joint]})
+	}
 	if !primary["tgt"] && in.IsSet("tgt") {
 		f.Hidden = append(f.Hidden, option{"tgt", strconv.Itoa(in.Target)})
 	}
@@ -160,6 +181,18 @@ func fieldView(key string, in *Inputs) FieldView {
 	case "wv":
 		fv.Label, fv.Control, fv.Checked, fv.Value = "Include the RAP interest waiver", "check", in.WaiveInterest, "1"
 		fv.Help = "On-time RAP payments that don't cover the interest have the rest waived, so the balance doesn't grow. Off by default while the final rule is confirmed."
+		return fv
+	case "dcf":
+		fv.Label, fv.Control, fv.Checked, fv.Value = "My employer offers a Dependent Care FSA, and I'd use it", "check", in.DCFSA, "1"
+		fv.Help = "Pre-tax dollars for childcare, up to $7,500 a household in 2026. Ask HR; not every employer offers one."
+		return fv
+	case "fs":
+		fv.Label, fv.Control = "Tax filing status", "radio"
+		fv.Help = "Only the tax-credit income limits use this."
+		fv.Options = []selOption{
+			{Value: "s", Label: "Single or head of household", Selected: !in.Joint},
+			{Value: "j", Label: "Married filing jointly", Selected: in.Joint},
+		}
 		return fv
 	case "tgt":
 		fv.Label, fv.Control = "Which debt?", "select"

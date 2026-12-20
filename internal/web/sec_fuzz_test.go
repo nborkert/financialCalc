@@ -78,7 +78,7 @@ func FuzzSecParseInputs(f *testing.F) {
 	})
 }
 
-var secPaths = []string{"/", "/debts", "/match", "/pay-or-invest", "/cost-of-waiting", "/emergency-fund", "/student-loans", "/about"}
+var secPaths = []string{"/", "/debts", "/match", "/pay-or-invest", "/cost-of-waiting", "/emergency-fund", "/student-loans", "/baby", "/about"}
 
 // FuzzSecRender sends a fuzzed debt nickname (prefixed with markers in
 // element and attribute contexts) to every page, full and fragment, and

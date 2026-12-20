@@ -45,7 +45,7 @@ func get(t testing.TB, h http.Handler, target string, hdr ...string) *httptest.R
 	return rec
 }
 
-var pages = []string{"/", "/debts", "/match", "/pay-or-invest", "/cost-of-waiting", "/emergency-fund", "/student-loans", "/about"}
+var pages = []string{"/", "/debts", "/match", "/pay-or-invest", "/cost-of-waiting", "/emergency-fund", "/student-loans", "/baby", "/about"}
 
 func checkSecurityHeaders(t *testing.T, target string, h http.Header) {
 	t.Helper()
@@ -113,7 +113,7 @@ func TestPagesRenderWithDefaults(t *testing.T) {
 
 func TestEveryFigureHasInsightChartAndTable(t *testing.T) {
 	h, _ := newTestServer(t)
-	for _, p := range pages[:7] {
+	for _, p := range pages[:len(pages)-1] {
 		body := get(t, h, p).Body.String()
 		figs := strings.Count(body, `<section class="card figure"`)
 		if figs < 2 {
@@ -348,7 +348,7 @@ func TestWorstCaseRenderTime(t *testing.T) {
 	for n := 1; n <= MaxDebts; n++ {
 		q += "&d" + string(rune('0'+n)) + "=cc,1000000,40,33334"
 	}
-	for _, p := range pages[:7] {
+	for _, p := range pages[:len(pages)-1] {
 		start := time.Now()
 		rec := get(t, h, p+q)
 		if d := time.Since(start); d > 500*time.Millisecond {
@@ -365,7 +365,7 @@ func TestWorstCaseRenderTime(t *testing.T) {
 
 func BenchmarkPages(b *testing.B) {
 	h, _ := newTestServer(b)
-	for _, p := range pages[:7] {
+	for _, p := range pages[:len(pages)-1] {
 		b.Run(strings.TrimPrefix(p, "/"), func(b *testing.B) {
 			for i := 0; i < b.N; i++ {
 				get(b, h, p)

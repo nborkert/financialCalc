@@ -63,7 +63,7 @@ func visibleText(s string) string {
 	return strings.TrimSpace(reSpace.ReplaceAllString(html.UnescapeString(reTag.ReplaceAllString(s, " ")), " "))
 }
 
-var qaModules = []string{"/", "/debts", "/match", "/pay-or-invest", "/cost-of-waiting", "/emergency-fund", "/student-loans"}
+var qaModules = []string{"/", "/debts", "/match", "/pay-or-invest", "/cost-of-waiting", "/emergency-fund", "/student-loans", "/baby"}
 
 // knownDefect marks a test that reproduced a defect from docs/TEST_REPORT_WEB.md.
 // All of those defects are fixed, so these now always run as regression tests.

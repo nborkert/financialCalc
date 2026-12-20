@@ -17,6 +17,12 @@ type Module struct {
 	// Primary lists the field keys shown at the top of this module's form.
 	// Special keys: "st" (strategy), "real" (today's dollars), "tgt" (M4 target).
 	Primary []string
+	// More lists field keys shown in a collapsed "More assumptions" group,
+	// introduced by MoreLede.
+	More     []string
+	MoreLede string
+	// ShareNote is added to the "Save or share" privacy warning.
+	ShareNote string
 	// DebtsOpen shows the debt editor as its own open section.
 	DebtsOpen bool
 	build     func(s *Server, in *Inputs) *Results
@@ -44,6 +50,12 @@ var modules = []*Module{
 	{ID: "loans", Num: 7, Path: "/student-loans", Short: "Loan plans", Title: "Student loan payment estimate",
 		Question: "Standard 10-year plan or the new income-based RAP?",
 		Primary:  []string{"agi", "dep", "ig", "wv", "sal"}},
+	{ID: "baby", Num: 8, Path: "/baby", Short: "Baby budget", Title: "Planning for a baby",
+		Question:  "What would a baby do to my budget, and how much should I save first?",
+		Primary:   []string{"bby", "chc", "bco", "bhp", "bot", "lvw", "lvp", "shr"},
+		More:      []string{"bfs", "dcf", "fs", "agi"},
+		MoreLede:  "Money already set aside, a Dependent Care FSA, filing status and income.",
+		ShareNote: babyShareNote},
 }
 
 func moduleByID(id string) *Module {
@@ -119,10 +131,15 @@ type MethodItem struct {
 // Results is everything a module shows below the form. It is also the
 // fragment swapped in by app.js.
 type Results struct {
+	// Disclaimer is a module-specific disclaimer shown above the results
+	// (in addition to the site footer).
+	Disclaimer string
 	Headline   Insight
 	Tone       string // "good", "warn", "info"
 	Stats      []Stat
 	Notices    []Notice
+	// After holds informational notices shown below the figures.
+	After      []Notice
 	Ladder     []LadderStep
 	Figures    []Figure
 	Method     []MethodItem

@@ -23,6 +23,11 @@
       u.search = q;
       a.setAttribute('href', u.pathname + u.search);
     });
+    document.querySelectorAll('a[data-strip]').forEach((a) => { // "Remove baby details": this URL minus those keys
+      const p = new URLSearchParams(q), keys = a.dataset.strip.split(' '), had = keys.some((k) => p.has(k));
+      keys.forEach((k) => p.delete(k)); const s = String(p); a.setAttribute('href', location.pathname + (s ? '?' + s : ''));
+      a.parentElement.hidden = !had;
+    });
   };
 
   // Swap in new form + results, keeping focus, caret, open sections and scroll.
@@ -64,9 +69,7 @@
       const res = await fetch(form.getAttribute('action') + '?' + params, { headers: { 'X-Fragment': 'all' }, signal: mine.signal });
       if (status) status.textContent = res.ok ? '' : res.status === 414 ? 'That scenario is too long to save in a link. Try shorter debt nicknames.' : fail;
       if (res.ok) swap(await res.text());
-    } catch (e) {
-      if (e.name !== 'AbortError' && status) status.textContent = fail;
-    } finally {
+    } catch (e) { if (e.name !== 'AbortError' && status) status.textContent = fail; } finally {
       if (ctrl === mine) $('results').classList.remove('is-loading');
     }
   };
@@ -76,13 +79,11 @@
     area.addEventListener('input', (e) => {
       const t = e.target;
       if (t.dataset.sync) { // slider moved: copy into its text box
-        const box = $(t.dataset.sync);
-        if (box) box.value = t.value;
+        if ($(t.dataset.sync)) $(t.dataset.sync).value = t.value;
         showValue(t, t.value);
       } else if (t.id && $(t.id + '-range')) { // typed: move the slider
-        const r = $(t.id + '-range'), v = t.value.replace(/[$,%\s]/g, '');
-        r.value = v;
-        showValue(r, v);
+        const r = $(t.id + '-range');
+        showValue(r, (r.value = t.value.replace(/[$,%\s]/g, '')));
       }
       clearTimeout(timer);
       timer = setTimeout(refresh, 300);

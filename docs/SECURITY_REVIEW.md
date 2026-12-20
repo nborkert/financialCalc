@@ -80,3 +80,97 @@ Date: 2026-12-19. Reviewer: security-expert agent. Code state: the working tree 
 - The Low and Info items can follow in a later release.
 
 No Critical findings. Application-level XSS, injection and resource-exhaustion defenses are solid.
+
+## 6. Follow-up review: M8 "Planning for a Baby" and the budget kill switch
+
+Date: 2026-12-20. Reviewer: security-expert agent. Code state: `HEAD` (`c7a5b51`) plus the uncommitted M8 working tree.
+
+### 6.1 Scope
+
+- **M8:** `internal/finance/baby.go`, `internal/web/build_baby.go`, and the M8 changes to `params.go`, `form.go`, `modules.go`, `build.go`, `server.go`, `about.go`, `templates/module.html`, `templates/partials.html` and `static/style.css`. Also the new `BarChart.Overlays` SVG primitive in `internal/chart/bar.go`, which draws hatched `<pattern>` bands with derived ids. Spec: PRD §5.8 and §6.4.
+- **Kill switch and deploy:** `cmd/killswitch`, `deploy/deploy-killswitch.sh`, `deploy/killswitch-cloudbuild.yaml`, `BUILD_SA` handling in `deploy/deploy.sh`, the `CMD` build argument in `deploy/Dockerfile`, and the IAM setup in `deploy/README.md` steps 4 and 7.
+
+### 6.2 Method and tool results
+
+| Check | Result |
+|---|---|
+| `go vet ./...`, `go test ./...` | clean, pass |
+| `govulncheck ./...` (Go 1.27.5) | **No vulnerabilities found.** SEC-H1 is resolved. |
+| `staticcheck ./...` | No new security issues. There is lint only, mostly from before this change. |
+| `gosec` | New G115 hits at `finance/baby.go:181,247-261,408-423` are false positives. Every input is clamped to a non-negative range first (`BabyInput.Clamp`), and `mulDivRound` uses a 128-bit product and saturates at `MaxCents`. G101 at `cmd/killswitch/main.go:46` is the metadata-server URL, not a credential. |
+| New `FuzzSecBabyParams` (`internal/web/sec_baby_fuzz_test.go`) | 60 s, about 43k full renders, no failures. Every M8 param plus `agi/th/rent/ess/sal/dep` gets arbitrary text, duplicates and hostile numbers, and a hostile student-loan nickname is added. Checked: M8 fields stay finite and in range; `/baby` returns 200 or 414 (full and fragment) in under 2 s; no unescaped marker appears; `<title>` contains no digits, `$` or input; the share warning is present; logs contain no query data. |
+| Extended `FuzzSecChartLabels` (bar overlays) | 60 s, 32k executions, no failures. Overlays get fuzzed `ID`, labels and values, including NaN, Inf, out-of-range categories and out-of-range colors. The output stays well-formed SVG inside the element and attribute allowlist. |
+| New `FuzzSecPush` (`cmd/killswitch/sec_fuzz_test.go`) | 60 s, 217k executions, no failures. It fuzzes forged or malformed push bodies and arbitrary `getIamPolicy` responses. Checked: no panic; status is only 204 or 500; a policy is written only for a decodable notification with `budgetAmount > 0` and `costAmount >= budgetAmount`; a written policy never gains a member, keeps its etag and contains no public invoker. |
+| `FuzzSecParseInputs` (re-run) | 45 s, 264k executions, no failures |
+| Live worst case (local server) | Input: `bby=120`, every M8 maximum, 8 debts at the maximum balance and 99% APR. `/baby` returns 200 in under 5 ms. The response is 99.6 KB, or 16 KB gzipped. The work is bounded: at most 5 plans × 13 months, plus one 600-month M2 baseline (8 debts). The timeline arrays are at most 133 entries. |
+| Live privacy probe | The log line for `/baby?…` holds only method, path, status, bytes and ms. `<title>` is `Planning for a baby · First Paycheck Planner`. External links on `/baby` carry `rel="noopener noreferrer"`, and `Referrer-Policy: no-referrer` applies. |
+
+### 6.3 Findings
+
+| ID | Severity | Location | Scenario | Fix |
+|---|---|---|---|---|
+| SEC-M3 | **Medium** (privacy) | `internal/web/templates/partials.html:197` (share warning reads only `.Module.ShareNote`), `internal/web/modules.go:58`, `internal/web/params.go:666-671` (`Query()` carries M8 keys to every page) | M8 state travels in the canonical query, so it ends up in every module's nav links, hidden inputs and the URL that "Copy link" copies (`/debts?bby=36&shr=100` was verified). The warning "This link shows that you're planning for a baby" appears **only on `/baby`**. Example: a user tries the baby page, then opens Debt payoff and shares that link with a parent, roommate or coworker to talk about their debts. The recipient sees the baby timeline, leave weeks and cost share in the URL, and opening `/baby` from the nav shows the whole plan. This conflicts with the intent of PRD §6.4 ("family planning is sensitive"). | Show the baby warning wherever M8 data is in the link. Add `func (in *Inputs) HasBabyPlan() bool`, which is true if any of `bby chc bco bhp bot lvw lvp shr bfs dcf fs` is set. Put a `ShareNote` field on `Page`, set it in `newPage` to `cur.ShareNote`, or to the baby note when `in.HasBabyPlan()`, and render `{{with .ShareNote}}` in the `share` partial. Optionally add a link on non-baby pages: "Remove baby details from this link" → `hrefQ(path, queryWithout(m8Keys))`. Add a test: `/debts?bby=36` contains the note, and plain `/debts` does not. |
+| SEC-L5 | Low | `cmd/killswitch/main.go:207-221` | Every message on the subscription is trusted as long as it decodes and `costAmount >= budgetAmount > 0`. The message's `budgetId` and the envelope's `subscription` are logged but never checked. Another budget pointed at `fpp-budget`, or any principal with `pubsub.topics.publish` on the topic (for example a project-level `roles/pubsub.publisher` or Editor), can publish `{"costAmount":1,"budgetAmount":1}` and take the site private. The impact is limited to availability of this site, and the attacker already needs project IAM. | Add a required `BUDGET_ID` env var, set from the budget at deploy time, and act only when `env.Message.Attributes["budgetId"] == BUDGET_ID`. Optionally also require `env.Subscription == "projects/$PROJECT/subscriptions/$SUBSCRIPTION"`. Restrict the topic's IAM to the billing publisher. |
+| SEC-L6 | Low | `deploy/killswitch-cloudbuild.yaml:59,68`, `cmd/killswitch/main.go:161` | Authentication rests entirely on Cloud Run IAM (`--no-allow-unauthenticated`), and ingress is `all`. The handler does no checks of its own. If the service is ever made public by mistake (for example `add-iam-policy-binding … allUsers` while debugging, or a deploy with `--allow-unauthenticated`), anyone on the internet can POST a forged notification and take the site private. | Defense in depth: deploy with `--ingress=internal`. Pub/Sub push from the same project counts as internal traffic for Cloud Run; confirm that delivery still works after the change. Combine this with SEC-L5's `BUDGET_ID` check. Also add a log-based alert on the kill switch's `over budget: public access removed` and `removing public access failed` messages. |
+| SEC-L7 | Low (protection reliability) | `cmd/killswitch/main.go:287`, `:255` (comment) | `getIamPolicy` does not set `options.requestedPolicyVersion=3`. If the site's policy ever gains a conditional binding, the read returns a version-1 view, and the read-modify-write `setIamPolicy` can be rejected. The kill switch would then keep failing and retrying, and the site would stay public until someone reads the logs. The fail-open direction is availability, not exposure. The comment says "unconditional invoker bindings", but the code also edits conditional ones. That behavior is fine; the comment is wrong. | Call `GET …:getIamPolicy?options.requestedPolicyVersion=3`, and set `p.Version = 3` before writing when any binding has a `condition`. Fix the comment. Add a test with a conditional binding at version 3. |
+| SEC-L8 | Low | `deploy/README.md:146-153` (custom role `fppKillSwitch`), README claim "It can never make the site public again" | `run.services.setIamPolicy` on the site allows rewriting the site's whole IAM policy, not only removing members. Anyone holding the `fpp-killswitch` token could add `allUsers` back, or grant an outside identity `roles/run.developer` or `roles/run.admin` on the site. Getting the token requires code execution in the kill switch or token theft. The kill switch has no SSRF surface: its only outbound URLs are constants. Deploying a new revision would still need `actAs` on `fpp-runtime`, which it doesn't have, so it cannot ship code. | Accept the risk, and reword the README: "The kill switch's code only ever removes public access." Optionally block outside principals with the org policy `iam.allowedPolicyMemberDomains`, which allows `allUsers` only via the managed constraint's exception for public services. |
+| SEC-L9 | Low | `deploy/README.md:57-62` (`fpp-build` roles) | The project-level `roles/run.admin` reaches every service, including `fpp-killswitch`, whose invoker policy it could open (see SEC-L6). The project-level `roles/storage.objectViewer` can read every bucket in the project, not just the Cloud Build source bucket. Both need someone who can run builds as `fpp-build`. | Grant `objectViewer` only on `gs://${PROJECT_ID}_cloudbuild` (`gcloud storage buckets add-iam-policy-binding`). `run.admin` is still needed for `--allow-unauthenticated`. If tighter scoping is wanted, grant `roles/run.developer` project-wide plus a custom `run.services.setIamPolicy` role on the site service only. |
+| SEC-I4 | Info | `internal/chart/bar.go:415-428` | The overlay `<pattern>` ids are `idToken + "-ov" + k`. `idToken` is replaced at the end with the sanitized `[A-Za-z0-9_-]` id, which is distinct for the narrow and wide variants. At most 8 overlays are drawn, and only on existing rows. Labels and tooltips go through `fitText`/`truncate` and then `esc`. `fill="url(#…)"` and `patternTransform` are presentation attributes, so they work under `style-src 'self'` with no inline style. The new `.module-disclaimer` CSS is in the static stylesheet. | None. |
+| SEC-I5 | Info | `internal/web/build_baby.go:154-156`, `templates/partials.html:176` | The RAP notice href is `/student-loans?` plus `withParam(canonicalQuery, "dep", n)`. Every part comes from the server or is already URL-encoded, and `html/template` escapes it as an attribute. The `fs` adjustment message does not echo the input. Duplicate params use the first value. No `template.HTML` is introduced outside `internal/chart`. | None. |
+| SEC-I6 | Info | `deploy/Dockerfile:13,20`, `deploy/deploy-killswitch.sh:23-32`, `deploy/deploy.sh:37-42` | `ARG CMD` reaches the build `RUN` as a quoted `./cmd/${CMD}`. Only the repo's Cloud Build configs set it. Both images build to distroless `nonroot`. Every value placed into `--substitutions` is validated with a regex first, which resolves the comma injection of SEC-L4(a) for both scripts. `BUILD_SA` is checked against the service-account regex and must differ from the runtime account. The kill switch caps the request body at 64 KiB, caps API responses at 1 MiB, uses 5/10/60 s server timeouts and a 20 s client timeout, and runs with `max-instances=1` and `concurrency=10`. Pub/Sub retry backoff is 10–600 s, so a failing switch costs next to nothing. Its logs hold only budget metadata. | None. |
+
+**Status of earlier findings:**
+- SEC-H1 is resolved: `go 1.27.5`, the builder is pinned by digest, and `govulncheck` is clean.
+- SEC-M1 is resolved: `deploy.sh` creates the request-log exclusion and refuses to deploy without it.
+- SEC-M2 is resolved: responses are gzipped, and the kill switch is now available. Budget data lags actual usage by hours, as documented.
+- SEC-L1 and SEC-L2 are resolved: there is a preflight step, and images are pinned.
+- SEC-L3 (`img-src` part) is resolved.
+- SEC-L4 is resolved: values are validated and the health check uses `/health`.
+
+**Not security, for dev:** the shortfall overlay tooltip reads "…Shortfall $468: $468" (the label already contains the amount), and the "After leave" category is truncated in tooltips ("take-home + $27…").
+
+### 6.4 Verdict
+
+**No Critical or High findings. M8 and the kill switch do not block release.**
+
+- **SEC-M3 is strongly recommended before announcing M8.** It is a small change, and without it, links shared from other pages reveal baby plans without the warning.
+- SEC-L5 and SEC-L6 (the `BUDGET_ID` check and internal ingress) are cheap hardening for the kill switch and worth doing in the same pass.
+- SEC-L7 through SEC-L9 can follow in a later release.
+
+### 6.5 Re-verification of the fix pass (2026-12-20)
+
+Code state: the uncommitted working tree after the developer's fix pass. This pass changed tests and docs only; no production code.
+
+| ID | Status | Evidence |
+|---|---|---|
+| SEC-M3 | **Resolved** | `params.go:640-657`: `babyKeys`, `HasBabyPlan()` and `QueryWithoutBaby()`, which uses the same canonical encoder with a key filter. `server.go:171-190`: a page-level `ShareNote` and `ShareRemoveHref`. Live checks: `/debts?bby=36&…` and `/match?fs=j` show the warning and an unhidden "Remove baby details" link pointing to the same path with the M8 keys removed. Plain `/debts` shows neither. On `/baby` the warning is always shown, and the link stays hidden until a baby key is set. A hostile nickname in the stripped href comes back URL-encoded and attribute-escaped (`%22%3E%3Cx`). **`app.js:26-30` DOM-XSS check:** `q` is the server's canonical `data-query`, the keys come from the server constant `data-strip`, and the href is built only as `location.pathname + '?' + URLSearchParams`. That is a same-origin relative path written with `setAttribute`. A `//host` path never renders, because ServeMux answers non-clean paths with a same-host 307. No URL data reaches `innerHTML`, which still receives only same-origin, server-escaped HTML. The CSP is unchanged and there are no inline scripts or styles. |
+| SEC-L5 | **Resolved** | `cmd/killswitch/main.go:225-229`: when `BUDGET_ID` is set, a `budgetId` attribute that is missing or different is logged, answered with 204, and causes no token fetch or IAM read (`TestBudgetIDFilter`). `BUDGET_ID` is validated as `^[0-9a-f-]{36}$` at startup. `deploy-killswitch.sh` requires it and validates it with the same regex before it goes into `--substitutions`, so no comma injection is possible. The Cloud Build preflight also checks it before the `--set-env-vars` step runs. See SEC-I7 and SEC-I8 for residual notes. |
+| SEC-L6 | **Accepted, documented** | README "Optional hardening" covers `--ingress=internal` with a delivery check and the log-based alert. See SEC-L10. |
+| SEC-L7 | **Resolved** | The read uses `:getIamPolicy?options.requestedPolicyVersion=3`, and the write sets `version: 3` when any binding has a non-null condition. Etag, `auditConfigs` and conditions round-trip (`TestPolicyVersion3`, `TestHasCondition`). The `removePublic` comment is corrected. |
+| SEC-L8 | **Resolved (wording)** | README step 7 now says the code only ever removes public access, and that the `setIamPolicy` permission could rewrite the policy if the token were stolen. |
+| SEC-L9 | **Resolved** | README step 4 grants `roles/storage.objectViewer` only on `gs://${PROJECT_ID}_cloudbuild`, and gives a migration command that removes the old project-wide grant. The commands are correct: `gcloud storage buckets add-iam-policy-binding … --role=roles/storage.objectViewer`, and the bucket is created with uniform bucket-level access. `run.admin` stays, because `--allow-unauthenticated` needs it. |
+
+**New code reviewed:**
+- `BarChart.WrapLabels` (`wrapText`, `bar.go:672`): rune-safe and capped at 200 runes. Every line goes through `text()` → `esc()`.
+- `WaterfallChart.LabelLane`: the same `text()`/`fitText` path.
+- `BarSeries.Missing`: only omits elements.
+- Tooltips: now `truncate(200)` plus `xml.EscapeText`, which escapes as before and replaces invalid characters with U+FFFD.
+- Description category cap: `truncate(cat, 80)` into `escLong`.
+
+No new attributes or elements were introduced. `FuzzSecChartLabels` now also covers `WrapLabels`, `Missing`, `RefLines` and `LabelLane` at default and 340 px widths. `FuzzSecPush` now runs half its cases with `BUDGET_ID` set, and asserts that no write happens for another budget.
+
+**Tool results:**
+- `govulncheck ./...`: no vulnerabilities.
+- `go vet ./...`, `go test ./...`: pass.
+- Fuzzing, each with no failures: `FuzzSecPush` 45 s, `FuzzSecBabyParams` 45 s, `FuzzSecChartLabels` 45 s, `FuzzSecRender` 30 s.
+
+**New findings:**
+
+| ID | Severity | Location | Scenario | Fix |
+|---|---|---|---|---|
+| SEC-L10 | Low | `deploy/killswitch-cloudbuild.yaml` (`--ingress=all` hard-coded), README "Optional hardening" | The README suggests switching the kill switch to `--ingress=internal`. The next `deploy-killswitch.sh` run silently puts it back to `all`, so the hardening doesn't stick. | Add an `_INGRESS` substitution (default `all`; validate with `^(all\|internal)$`), passed from `INGRESS` in the script. Alternatively, note in the README that redeploys reset ingress. |
+| SEC-I7 | Info | `cmd/killswitch/main.go:122` | The filter is optional in code: an empty `BUDGET_ID` acts on any budget, which is the old behavior. Both supported deploy paths require it, so only a hand-run `gcloud run deploy` would leave it empty. | Optionally log a startup warning when `BUDGET_ID` is empty, or require it. |
+| SEC-I8 | Info | `deploy/killswitch-cloudbuild.yaml:31-34` | The preflight puts `${_BUDGET_ID}` inside single quotes in a bash script, and `grep -x` passes if *any line* matches. A hand-supplied substitution containing `'` or a newline could therefore run shell commands in the preflight container, or get past the check. `_KILLSWITCH_SA` has had the same pattern since the first version. Only someone who can already submit builds as `fpp-build` controls substitutions, and `deploy-killswitch.sh` validates the value first, so this is not a privilege boundary. | Optionally use `env: ['ID=${_BUDGET_ID}']` with `[[ $$ID =~ ^[0-9a-f-]{36}$ ]]`. |
+| SEC-I9 | Info | `app.js:28` | `URLSearchParams.size` is undefined on older browsers (before Chrome 113, Safari 17 and Firefox 112). There, the "Remove baby details" link drops *all* params. That fails safe for privacy but loses the user's other numbers. `/about` carries baby keys in its links but has no share section. `fs` alone, which only M8 uses, triggers the warning. | Optionally use `[...p].length` or `p.toString()`. The rest needs no action. |
+
+**Sign-off:** all Medium and Low findings from §6.3 are resolved or accepted with documentation. The new items are Low or Info and don't block release. **Security signs off on releasing M8 and the kill switch.**

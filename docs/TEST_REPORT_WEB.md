@@ -276,3 +276,101 @@ Minor gaps:
 - **Tools:**
   - `/private/tmp/claude-501/s/057853628592/scratchpad/tools/cdp.mjs`: CDP screenshot and in-page audit runner; jobs are in `j*.json`
   - `/private/tmp/claude-501/s/057853628592/scratchpad/tools/contrast.py`
+
+---
+
+## M8: Planning for a Baby (web QA, 2026-12-20)
+
+**Method.** We drove the real handler (httptest) and a live server on a spare port. We rendered at 375 px and 320 px dark using Chrome CDP `Emulation.setDeviceMetricsOverride` (not `--window-size`), and at 1280 px. Expected values come from the PRD and from QA's independent reference model (see TEST_REPORT_MATH.md §M8). We also ran an HTTP differential of 900 random scenarios with 0 mismatches.
+
+**Zero input.** The headline is exactly "Save $423.56 a month for 24 months to build a $10,165 baby-ready fund."
+
+### Traceability (rendered)
+
+| AC | Test (`internal/web/qa_baby_test.go`) | Result |
+|---|---|---|
+| AC8.1, 8.4–8.17 (rendered text, tables, insights) | `TestQAWebBabyAcceptanceCriteria` | Pass |
+| AC8.5 headline at zero input | `TestQAWebBabyZeroInputHeadline` | Pass |
+| AC8.6 insight, AC8.7 low-point text, AC8.8 insight, AC8.9 table and RefLine | `TestQAWebBabyAcceptanceCriteria` | Pass |
+| AC8.18 RAP link (dep+1, query kept), hidden with no `sl` debt | `TestQAWebBabyRAPLink`, `…AcceptanceCriteria` | Pass |
+| AC8.18 clamp messages (`bby=200` gives 120, `fs=x`) | `…AcceptanceCriteria`, `TestQAWebBabyHostileParams` | Pass |
+| AC8.18 URL reproduces state (no-JS form round trip, links from all 8 modules) | `TestQAWebBabyStateRoundTrip` | Pass |
+| AC8.19 disclaimer and share warning on every render, fragment included; generic `<title>` | `TestQAWebBabyDisclaimerShareWarningTitle` | Pass |
+| §6.2 charts: role=img, title/desc ids, desc leads with insight, collapsed table, narrow and wide variants, hatched shortfall | `TestQAWebBabyChartAccessibility` | Pass |
+| Notices: FMLA, paid leave, FSA (both phrasings), RAP, match, low income (<$35k), save > FCF₁, Trump, EF | `…AcceptanceCriteria` | Pass (see QA-M8-04) |
+| Reference model through HTTP (10 random scenarios with debts) | `TestQAWebBabyReferenceModel` | Pass |
+| Hostile, duplicated, NaN, exponent, `fs`/`dcf` junk, every limit ±1, all 3 render paths | `TestQAWebBabyHostileParams` | Pass |
+| Other modules unaffected by M8 params; About page lists M8 constants | `TestQAWebBabyOtherModulesUnaffected` | Pass |
+| §6.4 logs record path only | Manual check: the server log had 0 query strings after more than 900 requests (also `TestBabyLogsPathOnly`) | Pass |
+| §6.3 375 px / 320 px | Manual: `scrollWidth` = `innerWidth` (no page overflow); wide tables scroll inside `<details>` | Pass (see QA-M8-06) |
+
+### Defects found in the first pass (all six fixed; see "Re-verification" below)
+
+- **QA-M8-01 (Low, pre-existing in M7):** `agi=abc` shows "We couldn't read "abc" for approximate AGI, so we used $0." The results actually use the salary ($60,000; the headline is the default). Cause: `params.go` reports `f.Def` (0) and line ~357 substitutes `Salary`.
+- **QA-M8-02 (Low):** with `bby=0`, chart 4's user row "Now (you)" draws a $0 "Save per month" bar (desc: "Save per month $0"), but $10,615 is needed now. The table is correct. Source: `build_baby.go` `babyTimingFigure`.
+- **QA-M8-03 (Low):** chart 1's insight says "…as debts paid off before then make room" whenever free cash rises. With `dx=1&chc=0&bco=0&bhp=0&lvw=0` there are no debts, and the rise is the $91.67 tax help. Source: `build_baby.go:218`.
+- **QA-M8-04 (Low; also PRD P-3):** the "Saving vs. free cash" notice is suppressed whenever FCF₁ < 0 (`build_baby.go:123`, `!r.Overspent`). The PRD shows it whenever save > FCF₁. For example, `th=2500` gives save $814.67 against −$295.98, and the notice is hidden.
+- **QA-M8-05 (Low):** at `dep=10` (the M7 max) the RAP link still says "with one more dependent", but it keeps `dep=10` (`build_baby.go:153`).
+- **QA-M8-06 (Low, mobile):** on the narrow chart 1 the after-leave row label is cut to "After leave (Apr 2029): take-home + $…". The PRD's "take-home + $Z tax help" is lost on phones. The note below the chart does state it. Narrow waterfall labels are also cut ("Pay lost duri…", "Your usual fr…", "Baby-ready fu…").
+
+### Observations (not defects)
+
+- The `dcf` checkbox input is 22×22, but its whole label is the tap target. Glossary buttons are 24×24, which is pre-existing (WEB-12 family).
+- On narrow screens the chart 2 marker labels ("Baby arrives", "Leave ends", low point) stack at the top of the plot rather than at their points. They are legible.
+- The fragment (`X-Fragment: 1`) carries the disclaimer. The share warning is page chrome outside the swapped region, so it stays on screen during JS updates.
+
+### Re-verification after the fix pass (2026-12-20)
+
+**Result: pass.** QA-M8-01 to 06 are fixed. QA found two new Low defects (QA-M8-07, QA-M8-08), and neither blocks release.
+
+| Item | Check | Result |
+|---|---|---|
+| QA-M8-01 | `agi=abc` reports "so we used your salary, $60,000." The same message appears on M7 (`/student-loans?agi=abc&sal=48000` reports $48,000). | Fixed |
+| QA-M8-02 / AC8.23 | Both chart 4 variants label the user's row "Now (you): $10,615 needed now". No save bar, tooltip or desc entry is drawn for it, while the free-cash bar is. The table reads "— ($10,615 needed now)". The insight still compares 12 vs. 36 months. | Fixed |
+| QA-M8-03 | With no debts, the insight reads "…thanks to $92 of tax help." | Fixed |
+| QA-M8-04 / AC8.20 | PM ruling P-3 re-ruled this as a PRD fix. The save notice is hidden when FCF₁ < 0 and when N = 0. The overspent headline names the gap ($295.98) and the saving ($814.67). It drops the second sentence when N = 0. | Pass |
+| QA-M8-05 | At `dep=10` the link reads "See your loan estimate with your 10 dependents" and keeps `dep=10`. At `dep=9` it goes to `dep=10` with "one more dependent". | Fixed |
+| QA-M8-06 | The narrow chart 1 label wraps to "After leave (Apr 2029):" / "take-home + $135 tax help". This is checked on drawn `<text>` only, so the tooltip can't mask it. It is still cut in some scenarios: see QA-M8-07. | Fixed (defaults) |
+| AC8.9, 8.17, 8.20–8.23 | `TestQAWebBabyRulings`, `TestQA_AC8_21_WaterfallShortfall`, `TestQA_AC8_9_17_TimingNote`. All values were re-derived by hand or with the reference model. Examples: AC8.21's Σ FCF = 12 × (2,500 − 2,300 − 495.98) = −3,551.76, and lost pay = 2,500 × 36/13 = 6,923.08. | Pass |
+| Reference model | Rerun with the new logic added to the model: headline text, P-2 timing insight (one-debt, multi-debt and "covered" branches), P-4 waterfall label, P-3 notice, AC8.23 row. We ran 900 random scenarios through HTTP, 50% with random debts. | **0 mismatches** |
+| SEC-M3 | All 8 modules show the baby note and the "Remove baby details from this link" link whenever any one of the 11 baby keys is in the link. The link drops exactly `bby chc bco bhp bot lvw lvp shr bfs dcf fs` and keeps `agi`, `dep`, the debts and every other key. Following it removes both note and link. Without baby keys, or with only `agi`/`dep`, neither appears. Test: `TestQAWebBabyShareNoteAndRemovalLink`. | Pass |
+| Developer edits to QA tests | Legitimate, not weakened. The AC8.20 headline text follows the PM ruling, the leak check now enforces SEC-M3 in both directions, and the round-trip skip is limited to the exact `data-strip` link href (that link is covered by the SEC-M3 test). The oracle tables are unchanged. QA also tightened the fixed-defect tests to assert the new behavior, not only the absence of the old one. | OK |
+| New chart options | `WrapLabels`, `LabelLane` and `Missing` are used only by M8. The overlay tooltip reads "… · Shortfall $468" (no duplicate). The global `tooltip()` change (XML escaping, 200-rune cap) leaves all other modules' golden SVG tests green. Hostile debt labels stay escaped. | Pass |
+| app.js live update | Tested in headless Chrome over CDP. Typing in a field, moving a slider, the `dcf` checkbox and the `fs` radio each re-render after the debounce. `history.replaceState` updates the URL. Nav links and the strip link are rewritten. Focus stays in the field. A Debts edit keeps the baby keys, and the strip link then goes to the right stripped URL. No console errors. One `net::ERR_ADDRESS_INVALID` fetch occurred in the first run; it did not reproduce in 7 retries and the next update recovered. | Pass (see QA-M8-08) |
+| Mobile 375 / 320 dark | `scrollWidth` equals `innerWidth`. The waterfall label lane shows full labels. Chart 4 wraps the "Now (you)" label. | Pass (see QA-M8-07) |
+| Performance and logs | /baby p50 2.4 ms and p95 3.8 ms over 1,196 renders. The log holds 0 query strings. | Pass |
+| Other modules | All M1–M7 AC, golden and regression tests pass. M8 params don't change their headlines or stats. | Pass |
+
+**New defects (skipped tests; run them with `QA_DEFECTS=1 go test ./internal/web -run KnownDefect`):**
+
+- **QA-M8-07 (Low, mobile):** the narrow chart 1 after-leave label is still cut when both rows carry a shortfall overlay.
+  - Example: `/baby?th=2500&bby=0` gives "take-home + $135 tax h…".
+  - Frequency: 95 of 250 sampled scenarios, all with FCF₁ < 0.
+  - Cause: `wrapText` (`internal/chart/bar.go:672`) allows only 2 lines and fits the second to `avail`, which `bar.go:388-390` shrinks by the right-lane "Shortfall $X" label.
+  - Expected: the full "take-home + $Z tax help". The note under the chart does carry the amount.
+  - Test: `TestQAWebBabyKnownDefectNarrowRowLabelTruncatedWithShortfall`.
+- **QA-M8-08 (Low, JS):** `app.js:28` builds the strip link as `location.pathname + (p.size ? '?' + p : '')`.
+  - Browsers without `URLSearchParams.size` (Safari < 17, Chrome < 113, Firefox < 112) always get `p.size` undefined. After any live update, "Remove baby details from this link" then points to the bare path and wipes the whole scenario.
+  - Repro: in Chrome, with `size` overridden to undefined, open `/debts?bby=12&x=200&th=4000` and edit Extra. The href goes from `/debts?th=4000&x=200` to `/debts`.
+  - Suggested fix: `const s = p.toString(); … (s ? '?' + s : '')`.
+  - No Go test, because this is browser-only. Repro: headless Chrome over CDP, with `URLSearchParams.prototype.size` overridden to `undefined`, open `/debts?bby=12&x=200&th=4000` and edit Extra. Fixed after sign-off: `app.js` now uses `String(p)`, re-checked the same way.
+
+**Observations:**
+- On `/baby` the removal link leads to the default /baby page, which still shows the module's baby note. This is harmless.
+- `/about` has no share box but its links carry the baby keys.
+
+**Kill switch (`cmd/killswitch`, `qa_killswitch_test.go`): pass.**
+
+These are black-box tests through `newMux` against a QA-owned fake that records every request to the metadata server and the Admin API.
+
+- **Ignored messages make no Google call at all** (no token, no IAM read) and return 204. This covers: another budget's id, a missing `budgetId` attribute, no attributes object, an empty id, a padded id, an upper-case id and a 35-character prefix.
+- **A matching budget that is under budget, or has a $0 budget amount, makes no call either.**
+- **A matching budget at cost = budget acts once.** The calls are, in order: one token fetch, one `getIamPolicy?options.requestedPolicyVersion=3`, then one `setIamPolicy`. The written policy keeps the etag, drops only the public members, and keeps other members.
+- **Policy v3:**
+  - A conditional public binding is removed.
+  - A remaining conditional binding forces `version: 3`, even when the server reported v1.
+  - When no conditions remain, the version is 1 or 3, never anything else.
+  - Etags round-trip.
+- **`BUDGET_ID` validation:** an empty value, which means no filter, is accepted. A lowercase UUID is accepted. Upper case, 35 or 37 characters, a full resource name, or a non-hex character is rejected at startup.
+- **Malformed and oversize bodies** (more than 64 KiB) return 204 with no calls. Non-POST methods are not 2xx.
+- `deploy-killswitch.sh` and the Cloud Build file require and validate `BUDGET_ID` with the same pattern.

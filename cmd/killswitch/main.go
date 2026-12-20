@@ -37,6 +37,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -52,8 +53,9 @@ const (
 var publicMembers = []string{"allUsers", "allAuthenticatedUsers"}
 
 var (
-	projectRE = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
-	nameRE    = regexp.MustCompile(`^[a-z][a-z0-9-]{0,48}[a-z0-9]$`)
+	projectRE  = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
+	nameRE     = regexp.MustCompile(`^[a-z][a-z0-9-]{0,48}[a-z0-9]$`)
+	budgetIDRE = regexp.MustCompile(`^[0-9a-f-]{36}$`)
 )
 
 func main() {
@@ -90,9 +92,12 @@ func newHandler(w io.Writer) slog.Handler {
 // config says which service to protect and how to reach Google's APIs.
 type config struct {
 	Project, Region, Service string
-	APIBase                  string // Cloud Run Admin API; overridden in tests
-	TokenURL                 string // metadata server token endpoint; overridden in tests
-	Client                   *http.Client
+	// BudgetID, when set, is the only budget whose notifications count:
+	// messages whose budgetId attribute differs are logged and ignored.
+	BudgetID string
+	APIBase  string // Cloud Run Admin API; overridden in tests
+	TokenURL string // metadata server token endpoint; overridden in tests
+	Client   *http.Client
 }
 
 func configFromEnv(getenv func(string) string) (config, error) {
@@ -100,6 +105,7 @@ func configFromEnv(getenv func(string) string) (config, error) {
 		Project:  getenv("TARGET_PROJECT"),
 		Region:   getenv("TARGET_REGION"),
 		Service:  getenv("TARGET_SERVICE"),
+		BudgetID: getenv("BUDGET_ID"),
 		APIBase:  defaultAPIBase,
 		TokenURL: defaultTokenURL,
 		Client:   &http.Client{Timeout: 20 * time.Second},
@@ -112,6 +118,9 @@ func configFromEnv(getenv func(string) string) (config, error) {
 	}
 	if !nameRE.MatchString(c.Service) {
 		return c, fmt.Errorf("TARGET_SERVICE is not a valid service name: %q", c.Service)
+	}
+	if c.BudgetID != "" && !budgetIDRE.MatchString(c.BudgetID) {
+		return c, fmt.Errorf("BUDGET_ID is not a valid budget id: %q", c.BudgetID)
 	}
 	return c, nil
 }
@@ -213,6 +222,11 @@ func handlePush(w http.ResponseWriter, r *http.Request, log *slog.Logger, cfg co
 		slog.String("currency", n.CurrencyCode),
 		slog.String("intervalStart", n.CostIntervalStart),
 	}
+	if id := env.Message.Attributes["budgetId"]; cfg.BudgetID != "" && id != cfg.BudgetID {
+		log.Warn("ignoring notification from another budget", append(attrs, slog.String("wantBudgetId", cfg.BudgetID))...)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if n.BudgetAmount <= 0 || n.CostAmount < n.BudgetAmount {
 		log.Info("under budget; no action", attrs...)
 		w.WriteHeader(http.StatusNoContent)
@@ -252,8 +266,9 @@ type iamBinding struct {
 	Condition json.RawMessage `json:"condition,omitempty"`
 }
 
-// removePublic drops public members from unconditional invoker bindings and
-// reports whether anything changed.
+// removePublic drops public members from every invoker binding, with or
+// without a condition, removes bindings left empty, and reports whether
+// anything changed.
 func removePublic(p *iamPolicy) bool {
 	changed := false
 	kept := p.Bindings[:0]
@@ -274,6 +289,14 @@ func removePublic(p *iamPolicy) bool {
 	return changed
 }
 
+// hasCondition reports whether any binding carries an IAM condition.
+func hasCondition(p iamPolicy) bool {
+	return slices.ContainsFunc(p.Bindings, func(b iamBinding) bool {
+		c := strings.TrimSpace(string(b.Condition))
+		return c != "" && c != "null"
+	})
+}
+
 // disablePublicAccess removes public invokers from the target service. The
 // policy's etag makes the write fail, not clobber, if the policy changed in
 // between; Pub/Sub's retry then starts over.
@@ -284,11 +307,16 @@ func disablePublicAccess(ctx context.Context, cfg config) (bool, error) {
 	}
 	base := cfg.APIBase + "/v2/" + cfg.servicePath()
 	var p iamPolicy
-	if err := call(ctx, cfg, token, http.MethodGet, base+":getIamPolicy", nil, &p); err != nil {
+	// Version 3 returns conditional bindings in full; an older view of a
+	// policy with conditions can't be written back.
+	if err := call(ctx, cfg, token, http.MethodGet, base+":getIamPolicy?options.requestedPolicyVersion=3", nil, &p); err != nil {
 		return false, fmt.Errorf("getIamPolicy: %w", err)
 	}
 	if !removePublic(&p) {
 		return false, nil
+	}
+	if hasCondition(p) {
+		p.Version = 3 // required when writing conditional bindings
 	}
 	body, err := json.Marshal(map[string]any{"policy": p})
 	if err != nil {

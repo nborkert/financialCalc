@@ -115,6 +115,7 @@
   </div>
   {{end}}
   {{with .R}}
+  {{with .Disclaimer}}<p class="module-disclaimer" role="note">{{.}}</p>{{end}}
   {{if .Headline.Text}}
   <div class="headline-card tone-{{or .Tone "info"}}">
     <p class="headline">{{.Headline.Pre}}<strong>{{.Headline.Strong}}</strong>{{.Headline.Post}}</p>
@@ -172,6 +173,7 @@
     {{end}}{{end}}
   </section>
   {{end}}
+  {{range .After}}<div class="callout callout-{{.Tone}}"><p>{{.Text}}{{if .Href}} <a href="{{.Href}}" rel="noopener noreferrer">{{.LinkText}}</a>{{end}}{{if .Glossary}} <button type="button" class="gloss" popovertarget="g-{{.Glossary}}" aria-label="What does {{.Term}} mean?">?</button>{{end}}</p></div>{{end}}
   {{if .ReturnNote}}<p class="return-note"><span aria-hidden="true">⚠︎</span> Returns are not guaranteed; markets can lose value. We assume a steady return with no taxes or fees.</p>{{end}}
   {{if .Method}}
   <details class="card method">
@@ -192,7 +194,8 @@
 {{define "share"}}
 <section class="share" aria-labelledby="share-h">
   <h2 id="share-h">Save or share this scenario</h2>
-  <p>Your numbers are in this link. <strong>Anyone with the link can see them.</strong> Bookmark it to come back later; we don't store anything.</p>
+  <p>Your numbers are in this link. <strong>Anyone with the link can see them.</strong>{{with .ShareNote}} <strong>{{.}}</strong>{{end}} Bookmark it to come back later; we don't store anything.</p>
+  {{with .ShareRemoveHref}}<p class="share-clean"{{if not $.ShareHasBaby}} hidden{{end}}><a href="{{.}}" data-strip="{{$.ShareStrip}}">Remove baby details from this link</a></p>{{end}}
   <button type="button" class="btn btn-ghost" data-copy hidden>Copy link</button>
   <span class="copy-status" role="status" aria-live="polite"></span>
 </section>

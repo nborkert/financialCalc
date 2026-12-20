@@ -554,7 +554,16 @@ const (
 )
 
 // tooltip returns a <title> child for native hover tooltips.
-func tooltip(s string) string { return "<title>" + esc(s) + "</title>" }
+// tooltip is a hover title. Its parts are truncated by the caller, so it
+// may be longer than one label (up to maxTipRunes).
+func tooltip(s string) string {
+	s = truncate(s, maxTipRunes)
+	var b strings.Builder
+	_ = xml.EscapeText(&b, []byte(s))
+	return "<title>" + b.String() + "</title>"
+}
+
+const maxTipRunes = 200
 
 // legendItem is one swatch + label.
 type legendItem struct {

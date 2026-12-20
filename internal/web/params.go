@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -102,6 +103,12 @@ type Inputs struct {
 	Dependents    float64
 	IncomeGrowth  float64
 	WaiveInterest bool // model the RAP unpaid-interest waiver (off by default)
+
+	// M8 planning for a baby.
+	BabyMonths, Childcare, BabyOther, BabyInsurance, BabyOneTime float64
+	LeaveWeeks, LeavePay, CostShare, BabySaved                   float64
+	DCFSA                                                        bool // employer offers a Dependent Care FSA
+	Joint                                                        bool // tax filing status: married filing jointly
 
 	set         map[string]bool // keys explicitly provided (and valid) in the request
 	debtsSet    bool
@@ -219,6 +226,17 @@ var numFields = []numField{
 	{Key: "agi", Label: "Approximate AGI", Help: "Adjusted gross income. Leave blank to use your salary.", Unit: unitMoney, Max: finance.MaxAGI.Dollars(), Def: 0, Glossary: "agi", ptr: func(i *Inputs) *float64 { return &i.AGI }},
 	{Key: "dep", Label: "Dependents", Help: "RAP lowers your payment for each dependent.", Unit: unitInt, Max: finance.MaxDependents, Def: 0, Step: "1", Slider: true, SliderMax: 10, Per: " dependents", ptr: func(i *Inputs) *float64 { return &i.Dependents }},
 	{Key: "ig", Label: "Yearly income growth", Unit: unitPercent, Max: finance.MaxIncomeGrowthPct, Def: finance.DefaultIncomeGrowthPct, Step: "0.5", Slider: true, SliderMax: 10, ptr: func(i *Inputs) *float64 { return &i.IncomeGrowth }},
+
+	// M8 (PRD §5.8). None of these keys is "d" + digits (debtKeyIndex).
+	{Key: "bby", Label: "Baby arrives in (months from now)", Help: "0 means this month, with no time to save first.", Unit: unitInt, Max: finance.MaxBabyArrivalMonths, Def: finance.DefaultBabyArrivalMonths, Step: "1", Slider: true, SliderMax: finance.MaxBabyArrivalMonths, Per: " months", ptr: func(i *Inputs) *float64 { return &i.BabyMonths }},
+	{Key: "chc", Label: "Childcare", Help: "Per month. Prices vary a lot by area. Use a local quote, or 0 if a parent or relative will provide care.", Unit: unitMoney, Max: finance.MaxBabyChildcare.Dollars(), Def: finance.DefaultBabyChildcare.Dollars(), Step: "25", Slider: true, SliderMax: 3000, Per: " a month", ptr: func(i *Inputs) *float64 { return &i.Childcare }},
+	{Key: "bco", Label: "Other baby costs", Help: "Per month: diapers, formula or food, clothing and supplies.", Unit: unitMoney, Max: finance.MaxBabyOtherCosts.Dollars(), Def: finance.DefaultBabyOtherCosts.Dollars(), Step: "25", Slider: true, SliderMax: 1500, Per: " a month", ptr: func(i *Inputs) *float64 { return &i.BabyOther }},
+	{Key: "bhp", Label: "Added health insurance", Help: "Per month. Check your plan's premium for adding a child.", Unit: unitMoney, Max: finance.MaxBabyInsurance.Dollars(), Def: finance.DefaultBabyInsurance.Dollars(), ptr: func(i *Inputs) *float64 { return &i.BabyInsurance }},
+	{Key: "bot", Label: "One-time costs", Help: "Birth and newborn care out of pocket, plus nursery and gear. Your plan's out-of-pocket maximum is a realistic ceiling for the birth.", Unit: unitMoney, Max: finance.MaxBabyOneTime.Dollars(), Def: finance.DefaultBabyOneTime.Dollars(), ptr: func(i *Inputs) *float64 { return &i.BabyOneTime }},
+	{Key: "lvw", Label: "Your weeks of leave", Help: "12 weeks is the FMLA length.", Unit: unitInt, Max: finance.MaxBabyLeaveWeeks, Def: finance.DefaultBabyLeaveWeeks, Step: "1", Slider: true, SliderMax: finance.MaxBabyLeaveWeeks, Per: " weeks", ptr: func(i *Inputs) *float64 { return &i.LeaveWeeks }},
+	{Key: "lvp", Label: "Pay during leave", Help: "Percent of your take-home. From your employer, short-term disability or a state program. 0% means unpaid.", Unit: unitPercent, Max: 100, Def: 0, Step: "5", Slider: true, SliderMax: 100, ptr: func(i *Inputs) *float64 { return &i.LeavePay }},
+	{Key: "shr", Label: "Your share of baby costs", Help: "50% if you split costs evenly with a partner, 100% if you'd cover them alone. It applies to every baby cost and tax benefit, but not to your own lost pay.", Unit: unitPercent, Max: 100, Def: finance.DefaultBabySharePct, Step: "5", Slider: true, SliderMax: 100, ptr: func(i *Inputs) *float64 { return &i.CostShare }},
+	{Key: "bfs", Label: "Already set aside for the baby", Help: "Separate from your emergency fund.", Unit: unitMoney, Max: finance.MaxBabySaved.Dollars(), Def: 0, ptr: func(i *Inputs) *float64 { return &i.BabySaved }},
 }
 
 var fieldByKey = func() map[string]*numField {
@@ -260,7 +278,11 @@ func ParseInputs(q url.Values) (*Inputs, bool) {
 		}
 		v, ok := parseNumber(raw)
 		if !ok {
-			in.adjust(f.Key, "We couldn't read %q for %s, so we used %s.", clip(raw, 12), lower(f.Label), f.format(f.Def))
+			used := f.format(f.Def)
+			if f.Key == "agi" { // AGI falls back to the salary (parsed earlier), not to $0
+				used = "your salary, " + f.format(in.Salary)
+			}
+			in.adjust(f.Key, "We couldn't read %q for %s, so we used %s.", clip(raw, 12), lower(f.Label), used)
 			continue
 		}
 		*p = f.clamp(in, v)
@@ -287,6 +309,21 @@ func ParseInputs(q url.Values) (*Inputs, bool) {
 	if s := first(q, "wv"); s != "" {
 		in.WaiveInterest = s == "1" || s == "on" || s == "true"
 		in.set["wv"] = true
+	}
+	if s := first(q, "dcf"); s != "" {
+		in.DCFSA = s == "1" || s == "on" || s == "true"
+		in.set["dcf"] = true
+	}
+	if s := first(q, "fs"); s != "" {
+		switch s {
+		case "j":
+			in.Joint = true
+			in.set["fs"] = true
+		case "s":
+			in.set["fs"] = true
+		default:
+			in.adjust("fs", "Unknown tax filing status, so we used single or head of household.")
+		}
 	}
 
 	parseDebts(in, q)
@@ -600,12 +637,36 @@ func (in *Inputs) FreeCashFlow() float64 {
 	return roundCents(in.TakeHome - in.Rent - in.Essentials - in.DebtMinimums())
 }
 
+// babyKeys are the M8 inputs. They ride along in every page's links, so a
+// shared link can reveal a pregnancy plan (SEC-M3).
+var babyKeys = []string{"bby", "chc", "bco", "bhp", "bot", "lvw", "lvp", "shr", "bfs", "dcf", "fs"}
+
+// HasBabyPlan reports whether any M8 input was explicitly set.
+func (in *Inputs) HasBabyPlan() bool {
+	for _, k := range babyKeys {
+		if in.set[k] {
+			return true
+		}
+	}
+	return false
+}
+
+// QueryWithoutBaby is Query minus the M8 keys (every other key unchanged).
+func (in *Inputs) QueryWithoutBaby() string {
+	return in.query(func(k string) bool { return slices.Contains(babyKeys, k) })
+}
+
 // Query returns the canonical query string for the scenario: every
 // explicitly-set key plus the debts, in a stable order. Links between
 // modules use it so that state is preserved.
-func (in *Inputs) Query() string {
+func (in *Inputs) Query() string { return in.query(nil) }
+
+func (in *Inputs) query(skip func(string) bool) string {
 	var b strings.Builder
 	add := func(k, v string) {
+		if skip != nil && skip(k) {
+			return
+		}
 		if b.Len() > 0 {
 			b.WriteByte('&')
 		}
@@ -630,6 +691,12 @@ func (in *Inputs) Query() string {
 	}
 	if in.set["wv"] {
 		add("wv", map[bool]string{true: "1", false: "0"}[in.WaiveInterest])
+	}
+	if in.set["dcf"] {
+		add("dcf", map[bool]string{true: "1", false: "0"}[in.DCFSA])
+	}
+	if in.set["fs"] {
+		add("fs", map[bool]string{true: "j", false: "s"}[in.Joint])
 	}
 	if in.debtsSet {
 		if len(in.Debts) == 0 {
