@@ -50,7 +50,7 @@ var pages = []string{"/", "/debts", "/match", "/pay-or-invest", "/cost-of-waitin
 func checkSecurityHeaders(t *testing.T, target string, h http.Header) {
 	t.Helper()
 	want := map[string]string{
-		"Content-Security-Policy":   "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'",
+		"Content-Security-Policy":   "default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'",
 		"X-Content-Type-Options":    "nosniff",
 		"Referrer-Policy":           "no-referrer",
 		"Strict-Transport-Security": "max-age=",
@@ -233,8 +233,8 @@ func TestFragment(t *testing.T) {
 	if !strings.Contains(body, `data-query="x=300"`) {
 		t.Errorf("fragment missing canonical query")
 	}
-	if rec.Header().Get("Vary") != "X-Fragment" {
-		t.Errorf("Vary = %q", rec.Header().Get("Vary"))
+	if v := strings.Join(rec.Header().Values("Vary"), ","); !strings.Contains(v, "X-Fragment") {
+		t.Errorf("Vary = %q", v)
 	}
 }
 

@@ -57,7 +57,7 @@ func buildLoans(s *Server, in *Inputs) *Results {
 	}
 	res.Notices = append(res.Notices,
 		Notice{Tone: "warn", Text: "Estimate, rules changed July 2026; confirm at StudentAid.gov. RAP rules last verified " + r.Rules.LastVerified + ".",
-			Href: "https://studentaid.gov/articles/repayment-calculator/", LinkText: "Open the StudentAid.gov Repayment Calculator"},
+			Href: "https://studentaid.gov/articles/repayment-calculator/", LinkText: "Open the StudentAid.gov Repayment Calculator", Glossary: "rap", Term: "RAP"},
 		Notice{Tone: "info", Text: waiverNote(in.WaiveInterest, rap)},
 	)
 
@@ -65,8 +65,8 @@ func buildLoans(s *Server, in *Inputs) *Results {
 	// 1. Payment over time.
 	pay := chart.LineChart{ID: "loan-payments", Title: "Monthly payment over time", StartYear: y,
 		Series: []chart.Series{
-			{Name: "Standard 10-year", Points: monthlyFrom(std.Payment, 1), Color: 1, Dashed: true},
-			{Name: "RAP (grows with income)", Points: monthlyFrom(rap.Payment, 1), Color: 3},
+			{Name: "Standard 10-year", Points: paymentPoints(std), Color: 1, Dashed: true},
+			{Name: "RAP (grows with income)", Points: paymentPoints(rap), Color: 3},
 		}}
 	ins1 := Insight{Pre: "RAP starts lower and ", Strong: "rises as your income grows", Post: "."}
 	if rap.FirstPayment >= std.FirstPayment {
@@ -78,11 +78,18 @@ func buildLoans(s *Server, in *Inputs) *Results {
 			{Name: "Standard 10-year", Points: monthly(std.Balance, false, 0), Color: 1, Dashed: true},
 			{Name: "RAP", Points: monthly(rap.Balance, false, 0), Color: 3, Fill: true},
 		}}
-	ins2 := Insight{Pre: "Lower payments can mean ", Strong: "a slower payoff", Post: "."}
-	if std.PaidOff && rap.PaidOff && rap.PayoffMonth > std.PayoffMonth {
-		ins2.Post = ": RAP takes " + fmtDuration(rap.PayoffMonth-std.PayoffMonth) + " longer."
-	} else if !rap.PaidOff {
-		ins2.Post = ": at this income RAP doesn't pay it off within 30 years."
+	var ins2 Insight
+	switch {
+	case !rap.PaidOff:
+		ins2 = Insight{Pre: "At this income, RAP ", Strong: "doesn't pay the loan off within 30 years", Post: ": " + fmtMoney(dollars(rap.Remaining)) + " would be left."}
+	case !std.PaidOff:
+		ins2 = Insight{Pre: "RAP ", Strong: "pays the loan off in " + fmtDuration(rap.PayoffMonth), Post: "."}
+	case rap.PayoffMonth > std.PayoffMonth:
+		ins2 = Insight{Pre: "Lower payments mean a slower payoff: ", Strong: "RAP takes " + fmtDuration(rap.PayoffMonth-std.PayoffMonth) + " longer", Post: "."}
+	case rap.PayoffMonth < std.PayoffMonth:
+		ins2 = Insight{Pre: "As your income grows, RAP's payments rise and ", Strong: "pay the loan off " + fmtDuration(std.PayoffMonth-rap.PayoffMonth) + " sooner", Post: " than the standard plan."}
+	default:
+		ins2 = Insight{Pre: "Both plans ", Strong: "finish at the same time", Post: "."}
 	}
 	// 3. Total paid.
 	tot := chart.BarChart{ID: "loan-total", Title: "Total paid over the life of the loan", Categories: []string{"Standard 10-year", "RAP"},
@@ -96,6 +103,8 @@ func buildLoans(s *Server, in *Inputs) *Results {
 			ins3.Post = ", but only because the " + fmtMoney(dollars(rap.Remaining)) + " still owed after 30 years isn't counted here."
 		}
 	}
+	pay.Summary, balc.Summary, tot.Summary = ins1.Text(), ins2.Text(), ins3.Text()
+	pay.Responsive, balc.Responsive, tot.Responsive = true, true, true
 	res.Figures = []Figure{
 		fig("fig-loan-pay", "Monthly payment over time", ins1, chart.Line(pay), pay.Table()),
 		fig("fig-loan-bal", "Balance over time", ins2, chart.Line(balc), balc.Table()),
@@ -117,4 +126,23 @@ func waiverNote(on bool, rap finance.RepaymentPlan) string {
 		return "Including the unpaid-interest waiver: " + fmtMoney(dollars(rap.InterestWaived)) + " of interest waived. The government's principal match (up to $50/month) is not modeled until the final rule is confirmed."
 	}
 	return "This estimate shows the RAP base payment only. The unpaid-interest waiver (turn it on above) and the government's principal match are left out until the final rule is confirmed, so real RAP balances may fall faster."
+}
+
+// paymentPoints plots a plan's monthly payment from today (month 0 shows
+// the first payment) through its last full payment. The smaller final
+// payment is left to the table, so the step line doesn't dip at the end.
+func paymentPoints(p finance.RepaymentPlan) []chart.Point {
+	pay := p.Payment
+	if len(pay) < 2 {
+		return nil
+	}
+	end := len(pay) - 1
+	if p.PaidOff && p.PayoffMonth > 1 && p.PayoffMonth < len(pay) {
+		end = p.PayoffMonth
+		if pay[end] < pay[end-1] {
+			end--
+		}
+	}
+	series := append([]finance.Cents{pay[1]}, pay[1:end+1]...)
+	return monthly(series, false, 0)
 }

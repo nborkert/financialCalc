@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -14,12 +15,15 @@ import (
 
 // sampleCharts returns one representative chart of every kind, with a
 // hostile label, used by the cross-cutting safety tests and the gallery.
-func sampleCharts() map[string]template.HTML {
+func sampleCharts() map[string]template.HTML { return sampleChartsR(false) }
+
+// sampleChartsR renders the samples, optionally as Responsive pairs.
+func sampleChartsR(resp bool) map[string]template.HTML {
 	now, wait := investNowVsWait()
 	contrib, growth := contribVsGrowth()
 	return map[string]template.HTML{
 		"line-gap": Line(LineChart{
-			Title: "Invest now vs. wait 5 years", StartAge: 25,
+			Responsive: resp, Title: "Invest now vs. wait 5 years", StartAge: 25,
 			Series: []Series{{Name: "Invest now", Points: now, Fill: true}, {Name: "Wait 5 years", Points: wait, Dashed: true}},
 			Gap:    &Gap{A: 0, B: 1, Label: "cost of waiting"},
 			Markers: []Marker{
@@ -28,12 +32,12 @@ func sampleCharts() map[string]template.HTML {
 			},
 		}),
 		"line-stacked": Line(LineChart{
-			Title: "Contributions vs. growth", StartYear: 2027, Stacked: true,
+			Responsive: resp, Title: "Contributions vs. growth", StartYear: 2027, Stacked: true,
 			Series: []Series{{Name: "Contributions", Points: contrib}, {Name: "Growth", Points: growth},
 				{Name: "Wait 5 years (total)", Points: waitTotal(), Overlay: true, Dashed: true, Color: 7}},
 		}),
 		"line-debt": Line(LineChart{
-			Title: "Student loan balance", StartYear: 2027,
+			Responsive: resp, Title: "Student loan balance", StartYear: 2027,
 			Series: []Series{
 				{Name: "Minimum payment", Points: payoff(32000, 0.065, 363)},
 				{Name: "+$200/mo", Points: payoff(32000, 0.065, 563)},
@@ -42,7 +46,7 @@ func sampleCharts() map[string]template.HTML {
 			Markers: []Marker{{X: float64(len(payoff(32000, 0.065, 563)) - 1), Label: "Debt-free: Mar 2033"}},
 		}),
 		"bar-stacked": Bar(BarChart{
-			Title: "Total cost by strategy", Horizontal: true, Stacked: true, Compare: true,
+			Responsive: resp, Title: "Total cost by strategy", Horizontal: true, Stacked: true, Compare: true,
 			Categories: []string{"Minimum payments", "Avalanche", "Snowball"},
 			Series: []BarSeries{
 				{Name: "Principal", Values: []float64{32000, 32000, 32000}},
@@ -50,23 +54,23 @@ func sampleCharts() map[string]template.HTML {
 			},
 		}),
 		"bar-grouped": Bar(BarChart{
-			Title: "Interest paid", Categories: []string{"2027", "2028", "2029", "2030"},
+			Responsive: resp, Title: "Interest paid", Categories: []string{"2027", "2028", "2029", "2030"},
 			Series: []BarSeries{
 				{Name: "Avalanche", Values: []float64{2100, 1600, 900, 120}},
 				{Name: "Snowball", Values: []float64{2150, 1700, 1050, 300}},
 			},
 		}),
 		"donut": Donut(DonutChart{
-			Title: "50/30/20 budget", CenterValue: "$4,200", CenterLabel: "take-home / mo",
+			Responsive: resp, Title: "50/30/20 budget", CenterValue: "$4,200", CenterLabel: "take-home / mo",
 			Slices: []Slice{{Label: "Needs", Value: 2100}, {Label: "Wants", Value: 1260}, {Label: "Savings & debt", Value: 840}},
 		}),
 		"progress": Progress(ProgressChart{
-			Title: "Emergency fund", Label: "Emergency fund", Current: 4200, Goal: 12000,
+			Responsive: resp, Title: "Emergency fund", Label: "Emergency fund", Current: 4200, Goal: 12000,
 			Milestones: []Milestone{{2000, "1 mo"}, {6000, "3 mo"}, {12000, "6 mo"}},
 			Note:       "On track: 20 months to go at $390/mo",
 		}),
 		"timeline": Timeline(TimelineChart{
-			Title: "Your milestones", StartYear: 2027, StartMonth: 1, StartAge: 24,
+			Responsive: resp, Title: "Your milestones", StartYear: 2027, StartMonth: 1, StartAge: 24,
 			Events: []Event{
 				{Month: 0, Label: "Start: $32k in loans"},
 				{Month: 8, Label: "Emergency fund: 1 month", Color: 3},
@@ -75,12 +79,52 @@ func sampleCharts() map[string]template.HTML {
 			},
 		}),
 		"waterfall": Waterfall(WaterfallChart{
-			Title: "Where your paycheck goes",
+			Responsive: resp, Title: "Where your paycheck goes",
 			Steps: []Step{
 				{Label: "Gross pay", Value: 5000}, {Label: "Taxes", Value: -1150}, {Label: "Take-home", Total: true},
 				{Label: "Rent", Value: -1500}, {Label: "Student loans", Value: -363}, {Label: "Living", Value: -1200},
 				{Label: "Saved", Total: true},
 			},
+		}),
+		"bar-compare-delays": Bar(BarChart{
+			Responsive: resp, Title: "What waiting costs", Horizontal: true, Compare: true,
+			Summary:    "Waiting 5 years costs you $228k by 65.",
+			Categories: []string{"Start now", "Wait 1 yr", "Wait 3 yrs", "Wait 5 yrs", "Wait 10 yrs"},
+			Series:     []BarSeries{{Name: "Balance at 65", Values: []float64{741000, 689000, 596000, 513000, 351000}}},
+		}),
+		"bar-compare-strategy": Bar(BarChart{
+			Responsive: resp, Title: "Interest by strategy", Horizontal: true, Compare: true,
+			Categories: []string{"Avalanche (highest APR first)", "Snowball (smallest balance first)"},
+			Series:     []BarSeries{{Name: "Interest", Values: []float64{3886, 4183}, Color: 2}},
+		}),
+		"bar-sensitivity": Bar(BarChart{
+			Responsive: resp, Title: "Invest vs prepay by return", Horizontal: true,
+			Categories: []string{"3% return (prepay ahead)", "5% return (prepay ahead)", "7% return (invest ahead)", "9% return (invest ahead)"},
+			Series: []BarSeries{
+				{Name: "Investing ahead by", Values: []float64{0, 0, 426, 2670}, Color: 3},
+				{Name: "Prepaying ahead by", Values: []float64{-3082, -1478, 0, 0}, Color: 1},
+			},
+			Stacked:    true,
+			CatMarkers: []CatMarker{{At: 1.6, Label: "Break-even ≈ 6.4% return"}},
+		}),
+		"bar-reflines": Bar(BarChart{
+			Responsive: resp, Title: "Rent check", Categories: []string{"Your rent", "30% guideline"},
+			Series:   []BarSeries{{Name: "Monthly", Values: []float64{1500, 1230}, Color: 4}},
+			RefLines: []RefLine{{Value: 1230, Label: "30% of take-home"}},
+		}),
+		"line-zero-ends": Line(LineChart{
+			Responsive: resp, Title: "Debt payoff", StartYear: 2026, Stacked: true,
+			Series: []Series{
+				{Name: "Student loan", Points: payoff(20000, 0.055, 520)},
+				{Name: "Credit card", Points: payoff(4000, 0.24, 300)},
+				{Name: "Car loan", Points: payoff(3000, 0.07, 200)},
+				{Name: "Minimums only (total)", Points: payoff(27000, 0.08, 300), Overlay: true, Dashed: true, Color: 7},
+			},
+			Markers: []Marker{{X: 14, Label: "Credit card paid off"}, {X: 16, Label: "Car loan paid off"}, {X: 45, Label: "Debt-free Sep 2030"}},
+		}),
+		"line-total-label": Line(LineChart{
+			Responsive: resp, Title: "401(k) growth", StartYear: 2027, Stacked: true, EndLabelTotal: true,
+			Series: []Series{{Name: "You put in", Points: contrib, Color: 4}, {Name: "Growth", Points: growth, Color: 3}},
 		}),
 	}
 }
@@ -215,6 +259,16 @@ func hostileCharts() map[string]template.HTML {
 			Series: []Series{{Name: evil, Points: pts}, {Name: evil, Points: pts}}}),
 		"bar": Bar(BarChart{Title: evil, Categories: []string{evil, evil}, Compare: true,
 			Series: []BarSeries{{Name: evil, Values: badNums}, {Name: evil, Values: []float64{-5, math.NaN()}}}}),
+		"bar-markers": Bar(BarChart{Title: evil, Summary: evil, Categories: []string{evil, evil}, Horizontal: true, Compare: true,
+			Series:     []BarSeries{{Name: evil, Values: []float64{1, math.NaN()}}},
+			RefLines:   []RefLine{{Value: math.Inf(1), Label: evil}},
+			CatMarkers: []CatMarker{{At: math.NaN(), Label: evil}, {At: 1e300, Label: evil}}}),
+		"bar-markers-v": Bar(BarChart{Title: evil, Summary: evil, Categories: []string{evil, evil},
+			Series:     []BarSeries{{Name: evil, Values: []float64{1, 2}}},
+			RefLines:   []RefLine{{Value: math.NaN(), Label: evil}},
+			CatMarkers: []CatMarker{{At: -1e300, Label: evil}}}),
+		"line-summary": Line(LineChart{Title: evil, Summary: evil, Stacked: true, EndLabelTotal: true,
+			Series: []Series{{Name: evil, Points: pts}, {Name: evil, Points: pts, Overlay: true}}}),
 		"bar-h": Bar(BarChart{Title: evil, Categories: []string{evil, evil}, Horizontal: true, Stacked: true, Compare: true,
 			Series: []BarSeries{{Name: evil, Values: badNums}, {Name: evil, Values: []float64{-5, math.NaN()}}}}),
 		"donut": Donut(DonutChart{Title: evil, CenterLabel: evil, CenterValue: evil,
@@ -501,7 +555,7 @@ func TestWriteGallery(t *testing.T) {
 	if out == "" {
 		out = "/private/tmp/claude-501/s/057853628592/scratchpad/chart-gallery.html"
 	}
-	charts := sampleCharts()
+	charts := sampleChartsR(true)
 	for k, v := range hostileCharts() {
 		charts["hostile-"+k] = v
 	}
@@ -510,26 +564,28 @@ func TestWriteGallery(t *testing.T) {
 		names = append(names, k)
 	}
 	sortStrings(names)
-	var b strings.Builder
-	b.WriteString("<!doctype html><meta charset=utf-8><title>chart gallery</title><style>" + CSS +
-		`body{font-family:system-ui;margin:0;background:#f9f9f9;color:#191919}
-.cols{display:flex;gap:16px;flex-wrap:wrap;padding:16px}
-.col{flex:1;min-width:300px}.dark{background:#0b0b0b;color:#efefef}
-.dark .fc-chart{--fc-1:#338ced;--fc-2:#e76624;--fc-3:#00a888;--fc-4:#d28e05;--fc-5:#e24d8b;--fc-6:#0aac23;--fc-7:#9887ef;--fc-8:#eb6263;--fc-surface:#191919;--fc-good:#0aac23}
-figure{margin:0 0 16px;padding:12px;border-radius:12px;background:#fff}.dark figure{background:#191919}
-.m figure{width:336px}figcaption{font-size:13px;opacity:.7;margin-bottom:6px}</style><div class=cols>`)
-	for _, cls := range []string{"col", "col dark", "col m"} {
-		b.WriteString(`<div class="` + cls + `"><h2>` + cls + `</h2>`)
+	for _, theme := range []string{"light", "dark"} {
+		var b strings.Builder
+		b.WriteString(`<!doctype html><html data-theme="` + theme + `"><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>chart gallery</title><style>` + CSS +
+			`body{font-family:system-ui;margin:0;padding:16px;background:#f7f5f0;color:#191919}
+[data-theme=dark] body{background:#100f17;color:#f2f0fa}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,560px),1fr));gap:16px}
+figure{margin:0;padding:18px;border-radius:12px;background:#fff;--fc-surface:#fff}
+[data-theme=dark] figure{background:#1b1a25;--fc-surface:#1b1a25}
+figcaption{font-size:13px;opacity:.7;margin-bottom:6px}</style><div class=grid>`)
 		for _, n := range names {
 			b.WriteString("<figure><figcaption>" + template.HTMLEscapeString(n) + "</figcaption>" + string(charts[n]) + "</figure>")
 		}
-		b.WriteString("</div>")
+		b.WriteString("</div></html>")
+		path := out
+		if theme == "dark" {
+			path = strings.TrimSuffix(out, ".html") + "-dark.html"
+		}
+		if err := os.WriteFile(path, []byte(b.String()), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("wrote %s", path)
 	}
-	b.WriteString("</div>")
-	if err := os.WriteFile(out, []byte(b.String()), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("wrote %s", out)
 }
 
 func sortStrings(s []string) {
@@ -587,4 +643,232 @@ func waitTotal() []Point {
 		}
 	}
 	return p
+}
+
+func relLum(h string) float64 {
+	v, _ := strconv.ParseUint(h[1:], 16, 32)
+	ch := []float64{float64(v>>16&255) / 255, float64(v>>8&255) / 255, float64(v&255) / 255}
+	for i, c := range ch {
+		if c <= 0.03928 {
+			ch[i] = c / 12.92
+		} else {
+			ch[i] = math.Pow((c+0.055)/1.055, 2.4)
+		}
+	}
+	return 0.2126*ch[0] + 0.7152*ch[1] + 0.0722*ch[2]
+}
+
+func contrast(a, b string) float64 {
+	la, lb := relLum(a), relLum(b)
+	return (math.Max(la, lb) + 0.05) / (math.Min(la, lb) + 0.05)
+}
+
+// WEB-09: every series color is >= 3:1 against the card it is drawn on.
+func TestPaletteContrast(t *testing.T) {
+	for i := range 8 {
+		if c := contrast(PaletteLight[i], "#ffffff"); c < 3 {
+			t.Errorf("light slot %d %s: %.2f:1 vs #ffffff", i+1, PaletteLight[i], c)
+		}
+		if c := contrast(PaletteDark[i], "#1b1a25"); c < 3 {
+			t.Errorf("dark slot %d %s: %.2f:1 vs #1b1a25", i+1, PaletteDark[i], c)
+		}
+		if c := contrast(PaletteDark[i], "#191919"); c < 3 {
+			t.Errorf("dark slot %d %s: %.2f:1 vs #191919", i+1, PaletteDark[i], c)
+		}
+		if !strings.Contains(CSS, "--fc-"+strconv.Itoa(i+1)+":"+PaletteLight[i]) {
+			t.Errorf("CSS light slot %d does not match PaletteLight", i+1)
+		}
+	}
+}
+
+// WEB-15: Summary leads the <desc>.
+func TestSummaryLeadsDesc(t *testing.T) {
+	sum := "Waiting 5 years costs you $228k"
+	charts := map[string]template.HTML{
+		"line":      Line(LineChart{Summary: sum, Series: []Series{{Name: "a", Points: []Point{{0, 1}, {12, 2}}}}}),
+		"bar":       Bar(BarChart{Summary: sum, Categories: []string{"a"}, Series: []BarSeries{{Values: []float64{1}}}}),
+		"donut":     Donut(DonutChart{Summary: sum, Slices: []Slice{{Label: "a", Value: 1}}}),
+		"progress":  Progress(ProgressChart{Summary: sum, Current: 1, Goal: 2}),
+		"timeline":  Timeline(TimelineChart{Summary: sum, Events: []Event{{Label: "a"}}}),
+		"waterfall": Waterfall(WaterfallChart{Summary: sum, Steps: []Step{{Label: "a", Value: 1}}}),
+		"empty":     Line(LineChart{Summary: sum}),
+	}
+	for name, h := range charts {
+		if !strings.Contains(string(h), `-d">`+template.HTMLEscapeString(sum)+".") {
+			t.Errorf("%s: desc does not start with the summary: %.400s", name, h)
+		}
+	}
+	// Without Summary the generated description is unchanged.
+	if got := joinDesc("", "", func() string { return "data" }); got != "data" {
+		t.Errorf("joinDesc = %q", got)
+	}
+	if got := joinDesc("Insight!", "data", nil); got != "Insight! data" {
+		t.Errorf("joinDesc = %q", got)
+	}
+}
+
+// WEB-11: Responsive emits a narrow and a wide variant in a wrapper.
+func TestResponsive(t *testing.T) {
+	for name, h := range sampleChartsR(true) {
+		s := string(h)
+		if !strings.HasPrefix(s, `<div class="fc-rs"><div class="fc-narrow"><svg `) || strings.Count(s, "<svg ") != 2 {
+			t.Fatalf("%s: not a responsive pair: %.120s", name, s)
+		}
+		if !strings.Contains(s, `viewBox="0 0 340 `) || !strings.Contains(s, `viewBox="0 0 640 `) {
+			t.Errorf("%s: missing 340/640 variants", name)
+		}
+		// Each variant is a complete, safe SVG with its own ids.
+		i := strings.Index(s, `</svg>`) + len(`</svg>`)
+		narrow := s[len(`<div class="fc-rs"><div class="fc-narrow">`):i]
+		j := strings.Index(s, `<div class="fc-wide">`) + len(`<div class="fc-wide">`)
+		wide := s[j : len(s)-len(`</div></div>`)]
+		checkSafe(t, name+"-narrow", template.HTML(narrow))
+		checkSafe(t, name+"-wide", template.HTML(wide))
+		idN := regexp.MustCompile(`id="([^"]+)-t"`).FindStringSubmatch(narrow)[1]
+		idW := regexp.MustCompile(`id="([^"]+)-t"`).FindStringSubmatch(wide)[1]
+		if idN == idW {
+			t.Errorf("%s: variants share id %s", name, idN)
+		}
+	}
+	if !strings.Contains(CSS, "@container (min-width:520px)") {
+		t.Error("CSS lacks the responsive container query")
+	}
+}
+
+// WEB-08: equal end labels merge; labels stay inside the plot.
+func TestLayoutEndLabels(t *testing.T) {
+	in := []endLabel{{y: 200, ly: 200, s: "$0"}, {y: 200, ly: 200, s: "$0"}, {y: 199, ly: 199, s: "$0"}, {y: 198, ly: 198, s: "$5k"}}
+	out := layoutEndLabels(in, 10, 200)
+	if len(out) != 2 {
+		t.Fatalf("want 2 labels after merging, got %v", out)
+	}
+	for i, e := range out {
+		if e.ly < 10 || e.ly > 200 {
+			t.Errorf("label %d at %v outside [10,200]", i, e.ly)
+		}
+		if i > 0 && e.ly-out[i-1].ly < endLabelDY-1e-9 {
+			t.Errorf("labels %d,%d overlap: %v", i-1, i, out)
+		}
+	}
+	// Many labels near the bottom are pushed up, not off the chart.
+	var many []endLabel
+	for i := range 5 {
+		many = append(many, endLabel{y: 195, ly: 195, s: strconv.Itoa(i)})
+	}
+	for _, e := range layoutEndLabels(many, 10, 200) {
+		if e.ly > 200 || e.ly < 10 {
+			t.Errorf("label %q at %v off chart", e.s, e.ly)
+		}
+	}
+}
+
+var (
+	reLine = regexp.MustCompile(`<line x1="([-\d.]+)" y1="([-\d.]+)" x2="([-\d.]+)" y2="([-\d.]+)"`)
+	reText = regexp.MustCompile(`<text x="([-\d.]+)" y="([-\d.]+)"[^>]*>([^<]*)</text>`)
+)
+
+func atof(s string) float64 { v, _ := strconv.ParseFloat(s, 64); return v }
+
+// WEB-08: in horizontal bars no vertical rule crosses a category label, and
+// value labels are clear of the dashed comparison line.
+func TestHorizontalBarRulesAvoidLabels(t *testing.T) {
+	cats := []string{"Start now", "Wait 1 yr", "Wait 3 yrs", "Wait 5 yrs", "Wait 10 yrs"}
+	for _, w := range []int{340, 640} {
+		s := string(Bar(BarChart{Width: w, Horizontal: true, Compare: true, Categories: cats,
+			Series:     []BarSeries{{Name: "Balance", Values: []float64{741000, 689000, 596000, 513000, 351000}}},
+			RefLines:   []RefLine{{Value: 600000, Label: "Goal"}},
+			CatMarkers: []CatMarker{{At: 2.5, Label: "Break-even"}}}))
+		checkSafe(t, "hbar", template.HTML(s))
+		var catY []float64
+		for _, m := range reText.FindAllStringSubmatch(s, -1) {
+			for _, c := range cats {
+				if m[3] == c {
+					catY = append(catY, atof(m[2]))
+				}
+			}
+		}
+		if len(catY) != len(cats) {
+			t.Fatalf("found %d category labels", len(catY))
+		}
+		for _, m := range reLine.FindAllStringSubmatch(s, -1) {
+			x1, y1, x2, y2 := atof(m[1]), atof(m[2]), atof(m[3]), atof(m[4])
+			if x1 != x2 {
+				continue
+			}
+			for _, cy := range catY { // label glyphs span roughly [cy-12, cy+3]
+				if math.Min(y1, y2) < cy+3 && math.Max(y1, y2) > cy-12 && x1 < 140 {
+					t.Errorf("w=%d: vertical rule x=%v y=%v..%v crosses category label at y=%v", w, x1, y1, y2, cy)
+				}
+			}
+		}
+		for _, want := range []string{"Break-even", "Goal", "baseline", "−$52k"} {
+			if !strings.Contains(s, ">"+want+"<") {
+				t.Errorf("w=%d: missing %q", w, want)
+			}
+		}
+	}
+}
+
+// WEB-11: narrow horizontal axes drop ticks instead of overlapping labels.
+func TestNarrowTickLabelsDoNotOverlap(t *testing.T) {
+	s := string(Bar(BarChart{Width: 340, Horizontal: true, Stacked: true,
+		Categories: []string{"3%", "5%", "7%", "9%"},
+		Series:     []BarSeries{{Values: []float64{0, 0, 426, 2670}}, {Values: []float64{-3082, -1478, 0, 0}}}}))
+	all := reText.FindAllStringSubmatch(s, -1)
+	maxY := 0.0
+	for _, m := range all {
+		maxY = math.Max(maxY, atof(m[2]))
+	}
+	prevEnd := -1e9
+	ticks := 0
+	for _, m := range all {
+		if atof(m[2]) != maxY {
+			continue // only the tick row at the bottom
+		}
+		ticks++
+		x, w := atof(m[1]), textW(m[3], fsSmall)
+		x0 := x - w/2
+		if strings.Contains(m[0], `text-anchor="end"`) {
+			x0 = x - w
+		} else if !strings.Contains(m[0], "text-anchor") {
+			x0 = x
+		}
+		if x0 < prevEnd {
+			t.Errorf("tick %q overlaps the previous one", m[3])
+		}
+		prevEnd = x0 + w
+	}
+	if ticks < 2 {
+		t.Errorf("found %d ticks", ticks)
+	}
+}
+
+// WEB-16: EndLabelTotal labels the stack total.
+func TestEndLabelTotal(t *testing.T) {
+	c := LineChart{Stacked: true, Series: []Series{
+		{Name: "In", Points: []Point{{0, 0}, {12, 48000}}},
+		{Name: "Growth", Points: []Point{{0, 0}, {12, 199000}}},
+	}}
+	if s := string(Line(c)); !strings.Contains(s, ">$199k<") || strings.Contains(s, ">$247k<") {
+		t.Error("default should label the band's own value")
+	}
+	c.EndLabelTotal = true
+	if s := string(Line(c)); !strings.Contains(s, ">$247k<") || !strings.Contains(s, ">$48k<") {
+		t.Error("EndLabelTotal should label the total and keep the lower band")
+	}
+}
+
+// Early-ending series are labeled beside their dot (or not at all at $0).
+func TestEarlyEndingSeriesLabels(t *testing.T) {
+	s := string(Line(LineChart{Series: []Series{
+		{Name: "paid", Points: []Point{{0, 100}, {6, 0}}},
+		{Name: "partial", Points: []Point{{0, 500}, {8, 391}}},
+		{Name: "long", Points: []Point{{0, 900}, {24, 50}}},
+	}}))
+	if strings.Count(s, ">$0<") != 1 { // only the y-axis tick
+		t.Errorf("paid-off series should not get a $0 end label")
+	}
+	if !strings.Contains(s, ">$391<") || !strings.Contains(s, ">$50<") {
+		t.Error("missing end labels")
+	}
 }

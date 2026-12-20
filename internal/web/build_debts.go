@@ -129,6 +129,7 @@ func balanceFigure(s *Server, r finance.PayoffResult) Figure {
 	default:
 		ins = Insight{Pre: "At this pace the balance ", Strong: "doesn't reach zero", Post: " within 50 years."}
 	}
+	c.Summary, c.Responsive = ins.Text(), true
 	f := fig("fig-balance", "Balance over time", ins, chart.Line(c), c.Table())
 	f.Note = "Colored bands: your plan, one per debt. Dashed line: total debt if you paid only minimums."
 	return f
@@ -170,6 +171,7 @@ func timelineFigure(s *Server, r finance.PayoffResult) Figure {
 	default:
 		ins = Insight{Pre: "No finish line yet: ", Strong: "raise the extra payment", Post: " to see one."}
 	}
+	c.Summary, c.Responsive = ins.Text(), true
 	return fig("fig-timeline", "Debt-free date", ins, chart.Timeline(c), c.Table())
 }
 
@@ -182,6 +184,7 @@ func interestFigure(r finance.PayoffResult) Figure {
 	if !r.Baseline.DebtFree {
 		ins.Post = " in interest, and more, since minimums alone never finish (we stop counting at 50 years)."
 	}
+	c.Summary, c.Responsive = ins.Text(), true
 	return fig("fig-interest", "Interest comparison", ins, chart.Bar(c), c.Table())
 }
 
@@ -210,6 +213,8 @@ func strategyFigure(r finance.PayoffResult, chosen finance.Strategy) Figure {
 	default:
 		ins = Insight{Pre: "Both strategies ", Strong: "cost the same", Post: " with these debts."}
 	}
+	ci.Summary, cf.Summary = ins.Text(), ins.Text()
+	ci.Responsive, cf.Responsive = true, true
 	return Figure{ID: "fig-strategy", Title: "Avalanche vs. snowball", Insight: ins, Charts: []Panel{
 		{Label: "Total interest", Chart: chart.Bar(ci), Table: ci.Table()},
 		{Label: "Months to your first win", Chart: chart.Bar(cf), Table: cf.Table()},

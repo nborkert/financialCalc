@@ -58,11 +58,18 @@ type Marker struct {
 
 // LineChart describes a multi-series line/area chart.
 type LineChart struct {
-	ID     string // optional element id prefix; derived from content if empty
-	Title  string // accessible name (also the first line of the tooltip)
-	Desc   string // accessible summary; generated from the data if empty
-	Width  int    // viewBox width (default 400)
-	Height int    // viewBox height (default 260)
+	ID    string // optional element id prefix; derived from content if empty
+	Title string // accessible name (also the first line of the tooltip)
+	Desc  string // accessible summary; generated from the data if empty
+	// Summary is the insight sentence ("Waiting 5 years costs you $228k.").
+	// It leads the <desc>, followed by Desc or the generated data summary.
+	Summary string
+	Width   int // viewBox width (default 340)
+	Height  int // viewBox height (default 260)
+	// Responsive emits a phone (340-wide) and a desktop (640-wide) variant
+	// in a <div class="fc-rs"> wrapper; chart.CSS shows the one that fits
+	// the container. Width is ignored when set.
+	Responsive bool
 
 	X         XScale
 	StartAge  int // XMonths: label ticks by age (takes precedence)
@@ -79,6 +86,9 @@ type LineChart struct {
 
 	HideEndLabels bool
 	HideLegend    bool
+	// EndLabelTotal labels the top of a stacked chart with the stack total
+	// (at the top series' end dot) instead of the top band's own value.
+	EndLabelTotal bool
 }
 
 const maxPoints = 1200
@@ -290,7 +300,16 @@ func (c LineChart) xTicks(lo, hi float64, maxTicks int) []xtick {
 
 // Line renders a multi-series line/area chart.
 func Line(c LineChart) template.HTML {
-	W, H := dims(c.Width, c.Height, 400, 260)
+	if c.Responsive {
+		n, w := c, c
+		n.Responsive, w.Responsive = false, false
+		n.Width, w.Width = narrowW, wideW
+		if c.Height == 0 {
+			w.Height = 300
+		}
+		return responsive(Line(n), Line(w))
+	}
+	W, H := dims(c.Width, c.Height, defaultW, 260)
 	ss := prepSeries(c.Series, c.Stacked)
 	xmin, xmax := math.Inf(1), math.Inf(-1)
 	ymin, ymax := 0.0, 0.0
@@ -304,7 +323,7 @@ func Line(c LineChart) template.HTML {
 		}
 	}
 	if n == 0 {
-		return emptyState("line", W, H, c.ID, c.Title, c.Desc)
+		return emptyState("line", W, H, c.ID, c.Title, joinDesc(c.Summary, c.Desc, func() string { return "" }))
 	}
 	for _, m := range c.Markers {
 		if m.Dot {
@@ -319,7 +338,10 @@ func Line(c LineChart) template.HTML {
 			xmax = xmin + 1
 		}
 	}
-	yt := niceTicks(ymin, ymax, 5)
+	// Fewer ticks on short/narrow charts: simplify, don't just scale.
+	yTarget := int((H-70)/44) + 1
+	yTarget = max(3, min(yTarget, 6))
+	yt := niceTicks(ymin, ymax, yTarget)
 	ylo, yhi := yt[0], yt[len(yt)-1]
 	yfmt := tickFormatter(yt, c.Y)
 
@@ -341,15 +363,23 @@ func Line(c LineChart) template.HTML {
 	}
 	right := 10.0
 	endLabels := make([]string, len(ss))
+	topIdx := -1
+	if c.Stacked && c.EndLabelTotal {
+		topIdx = lastStacked(ss)
+	}
 	if !c.HideEndLabels {
 		for i, s := range ss {
 			if len(s.pts) > 0 {
-				endLabels[i] = formatCompact(s.own[len(s.own)-1], c.Y)
-				right = math.Max(right, textW(endLabels[i], fsSmall)+16)
+				v := s.own[len(s.own)-1]
+				if i == topIdx {
+					v = s.pts[len(s.pts)-1].Y
+				}
+				endLabels[i] = formatCompact(v, c.Y)
+				right = math.Max(right, textWB(endLabels[i], fsSmall)+14)
 			}
 		}
 	}
-	right = math.Min(right, W*0.25)
+	right = math.Min(right, W*0.28)
 
 	// Marker label rows (stagger to avoid overlaps).
 	type mk struct {
@@ -370,12 +400,17 @@ func Line(c LineChart) template.HTML {
 		if x < xmin-1e-9 || x > xmax+1e-9 {
 			continue
 		}
-		label := truncate(m.Label, 40)
 		X := px(x)
-		tw := textW(label, fsSmall)
-		anchor, lx0 := "start", X-3
+		anchor := "start"
+		avail := W - (X - 3)
 		if X > left+pw/2 {
-			anchor, lx0 = "end", X+3-tw
+			anchor, avail = "end", X+3
+		}
+		label := fitText(truncate(m.Label, 40), fsSmall*1.1, avail)
+		tw := textWB(label, fsSmall)
+		lx0 := X - 3
+		if anchor == "end" {
+			lx0 = X + 3 - tw
 		}
 		lx1 := lx0 + tw
 		row := -1
@@ -398,7 +433,7 @@ func Line(c LineChart) template.HTML {
 		}
 		marks = append(marks, mk{x: X, y: clean(m.Y), label: label, row: row, anchor: anchor, lx: lx, dot: m.Dot})
 	}
-	markH := float64(maxRow+1) * 14
+	markH := float64(maxRow+1) * markRowH
 	top := legendH + markH + 8
 	bottom := 22.0
 	if c.XLabel != "" || (c.X == XMonths && c.StartAge > 0) {
@@ -428,7 +463,7 @@ func Line(c LineChart) template.HTML {
 	for _, t := range yt {
 		text(&b, left-6, py(t)+4, "end", "", yfmt(t))
 	}
-	xts := c.xTicks(xmin, xmax, int(pw/56)+1)
+	xts := c.xTicks(xmin, xmax, int(pw/64)+1)
 	for _, t := range xts {
 		x := px(t.v)
 		anchor := "middle"
@@ -453,7 +488,7 @@ func Line(c LineChart) template.HTML {
 	// Gap shading.
 	var defs string
 	gapAmount, gapOK := 0.0, false
-	var gapLabelY, gapYA, gapYB float64
+	var gapYA, gapYB float64
 	if g := c.Gap; g != nil && g.A >= 0 && g.B >= 0 && g.A < len(ss) && g.B < len(ss) && g.A != g.B &&
 		len(ss[g.A].pts) > 0 && len(ss[g.B].pts) > 0 {
 		a, bb := ss[g.A], ss[g.B]
@@ -483,7 +518,6 @@ func Line(c LineChart) template.HTML {
 		b.WriteString(`<path d="` + p.String() + `" ` + fillAttr(gs) + ` fill-opacity="0.10"/>`)
 		b.WriteString(`<path d="` + p.String() + `" fill="url(#` + idToken + `-hatch)">` + tooltip(tip) + `</path>`)
 		gapYA, gapYB = py(la), py(lb)
-		gapLabelY = (gapYA + gapYB) / 2
 	}
 
 	// Areas.
@@ -553,43 +587,108 @@ func Line(c LineChart) template.HTML {
 	for _, m := range marks {
 		b.WriteString(`<line x1="` + f(m.x) + `" y1="` + f(top-2) + `" x2="` + f(m.x) + `" y2="` + f(top+ph) +
 			`" stroke="currentColor" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="6 4" class="fc-axis"/>`)
-		ly := legendH + float64(m.row)*14 + 11
+		ly := legendH + float64(m.row)*markRowH + 12
 		text(&b, m.lx, ly, m.anchor, `font-size="`+f(fsSmall)+`" font-weight="600"`, m.label)
 		if m.dot {
 			b.WriteString(`<circle cx="` + f(m.x) + `" cy="` + f(py(m.y)) + `" r="4.5" fill="currentColor" class="fc-ring" stroke="#ffffff" stroke-width="2"/>`)
 		}
 	}
 
-	// Gap annotation.
+	// Gap annotation: bracket at the right end, label placed where it does
+	// not sit on any curve (inside the gap if it fits, else in free space).
 	if gapOK && math.Abs(gapYA-gapYB) >= 1 {
 		bx := pr + 4
 		y0, y1 := math.Min(gapYA, gapYB), math.Max(gapYA, gapYB)
 		b.WriteString(`<path d="M` + f(bx-2) + " " + f(y0) + "H" + f(bx) + "V" + f(y1) + "H" + f(bx-2) +
 			`" fill="none" stroke="currentColor" stroke-opacity="0.6" stroke-width="1.2" class="fc-axis"/>`)
-		amt := formatCompact(math.Abs(gapAmount), c.Y)
-		if gapAmount > 0 || gapAmount < 0 {
-			amt = "+" + amt
+		amt := "+" + formatCompact(math.Abs(gapAmount), c.Y)
+		label := fitText(c.Gap.Label, fsSmall, pw*0.6)
+		bw := math.Max(textWB(amt, fsBig), textWB(label, fsSmall))
+		bh := 18.0
+		if label != "" {
+			bh += 15
 		}
-		label := truncate(c.Gap.Label, 32)
-		ty := gapLabelY
-		if y1-y0 < 30 { // too thin: place above the upper line
-			ty = y0 - 18
-			if ty < top+12 {
-				ty = y1 + 16
+		curveY := func(x float64) []float64 {
+			xd := xmin + (x-left)/pw*(xmax-xmin)
+			var ys []float64
+			for _, s := range ss {
+				if top, _, ok := valueAt(s, xd); ok {
+					ys = append(ys, py(top))
+				}
+			}
+			return ys
+		}
+		// fits reports whether a box [x0,x0+bw]×[ty,ty+bh] avoids every curve.
+		fits := func(x0, ty float64) bool {
+			if x0 < left+2 || x0+bw > pr-2 || ty < top+2 || ty+bh > top+ph-2 {
+				return false
+			}
+			for _, m := range marks { // keep clear of marker rules
+				if m.x > x0-8 && m.x < x0+bw+8 {
+					return false
+				}
+			}
+			for k := 0; k <= 6; k++ {
+				for _, cy := range curveY(x0 + bw*float64(k)/6) {
+					if cy > ty-4 && cy < ty+bh+4 {
+						return false
+					}
+				}
+			}
+			return true
+		}
+		ga, gb := ss[c.Gap.A], ss[c.Gap.B]
+		inGap := func(x0 float64) (float64, bool) {
+			hiY, loY := -math.MaxFloat64, math.MaxFloat64 // tightest bounds over the span
+			for k := 0; k <= 6; k++ {
+				xd := xmin + (x0+bw*float64(k)/6-left)/pw*(xmax-xmin)
+				ta, _, okA := valueAt(ga, xd)
+				tb, _, okB := valueAt(gb, xd)
+				if !okA || !okB {
+					return 0, false
+				}
+				ya, yb := py(ta), py(tb)
+				hiY, loY = math.Max(hiY, math.Min(ya, yb)), math.Min(loY, math.Max(ya, yb))
+			}
+			if loY-hiY < bh+8 {
+				return 0, false
+			}
+			return (hiY+loY)/2 - bh/2, true
+		}
+		placed := false
+		var lx, ly float64
+		for t := 0.96; t >= 0.3 && !placed; t -= 0.03 {
+			x0 := left + t*pw - bw
+			if ty, ok := inGap(x0); ok && fits(x0, ty) {
+				lx, ly, placed = x0, ty, true
 			}
 		}
-		text(&b, pr-8, ty, "end", `font-size="`+f(fsBig)+`" font-weight="700" `+attrHalo, amt)
+		if !placed { // free space nearest the gap's right end
+			best := math.MaxFloat64
+			for t := 0.98; t >= 0.0; t -= 0.04 {
+				x0 := left + t*(pw-bw)
+				for ty := top + 4; ty+bh <= top+ph-2; ty += 6 {
+					if !fits(x0, ty) {
+						continue
+					}
+					d := math.Hypot(x0+bw-pr, (ty+bh/2)-(y0+y1)/2)
+					if d < best {
+						best, lx, ly, placed = d, x0, ty, true
+					}
+				}
+			}
+		}
+		if !placed { // last resort: above the plot's top-left, haloed
+			lx, ly = left+4, top+2
+		}
+		text(&b, lx+bw, ly+15, "end", `font-size="`+f(fsBig)+`" font-weight="700" `+attrHalo, amt)
 		if label != "" {
-			text(&b, pr-8, ty+14, "end", `font-size="`+f(fsSmall)+`" font-weight="600" `+attrHalo, label)
+			text(&b, lx+bw, ly+30, "end", `font-size="`+f(fsSmall)+`" font-weight="600" `+attrHalo, label)
 		}
 	}
 
 	// End dots and labels.
-	type el struct {
-		y, ly float64
-		s     string
-	}
-	var els []el
+	var els []endLabel
 	for i, s := range ss {
 		if len(s.pts) == 0 {
 			continue
@@ -598,21 +697,22 @@ func Line(c LineChart) template.HTML {
 		x, y := px(last.X), py(last.Y)
 		b.WriteString(`<circle cx="` + f(x) + `" cy="` + f(y) + `" r="4" class="fc-f` + strconv.Itoa(s.slot) +
 			` fc-ring" fill="` + PaletteLight[s.slot-1] + `" stroke="#ffffff" stroke-width="2"/>`)
-		if endLabels[i] != "" {
+		if endLabels[i] != "" && x < pr-2 {
+			// Series that stop early (a debt paid off) are labeled beside
+			// their own dot, not in the right-hand column far away; a
+			// series that ends at zero needs no label at all.
+			if s.own[len(s.own)-1] != 0 {
+				text(&b, x+7, math.Max(top+12, y-7), "", `font-size="`+f(fsSmall)+`" font-weight="600" `+attrHalo, endLabels[i])
+			}
+		} else if endLabels[i] != "" {
 			ly := y
-			if s.stacked(c.Stacked) {
+			if s.stacked(c.Stacked) && i != topIdx {
 				ly = (py(s.base[len(s.base)-1]) + y) / 2
 			}
-			els = append(els, el{y: y, ly: ly, s: endLabels[i]})
+			els = append(els, endLabel{y: y, ly: ly, s: endLabels[i]})
 		}
 	}
-	sort.SliceStable(els, func(a, b int) bool { return els[a].ly < els[b].ly })
-	for i := 1; i < len(els); i++ {
-		if els[i].ly-els[i-1].ly < 13 {
-			els[i].ly = els[i-1].ly + 13
-		}
-	}
-	for _, e := range els {
+	for _, e := range layoutEndLabels(els, top+4, top+ph+4) {
 		lx := pr + 10
 		if math.Abs(e.ly-e.y) > 3 {
 			b.WriteString(`<line x1="` + f(pr+4) + `" y1="` + f(e.y) + `" x2="` + f(lx-2) + `" y2="` + f(e.ly-4) +
@@ -620,7 +720,6 @@ func Line(c LineChart) template.HTML {
 		}
 		text(&b, lx, e.ly+4, "", `font-size="`+f(fsSmall)+`" font-weight="600"`, e.s)
 	}
-
 	// Hover columns with native tooltips.
 	cols := c.sampleXs(ss, xmin, xmax)
 	if len(cols) > 0 {
@@ -648,10 +747,7 @@ func Line(c LineChart) template.HTML {
 	}
 
 	body := b.String()
-	desc := c.Desc
-	if desc == "" {
-		desc = c.summary(ss, gapOK, gapAmount)
-	}
+	desc := joinDesc(c.Summary, c.Desc, func() string { return c.summary(ss, gapOK, gapAmount) })
 	return svgDoc("line", W, H, c.ID, c.Title, desc, defs, body)
 }
 
@@ -770,4 +866,54 @@ func (c LineChart) Table() Table {
 		t.Rows = append(t.Rows, row)
 	}
 	return t
+}
+
+const (
+	markRowH   = 16.0
+	endLabelDY = 15.0 // minimum vertical distance between end labels
+)
+
+// endLabel is one value label in the right-hand column of a line chart:
+// y is its data point, ly where the label is drawn.
+type endLabel struct {
+	y, ly float64
+	s     string
+}
+
+// layoutEndLabels merges labels that say the same thing at (nearly) the
+// same height, then spreads the rest at least endLabelDY apart while
+// keeping every label within [minY, maxY].
+func layoutEndLabels(in []endLabel, minY, maxY float64) []endLabel {
+	if len(in) == 0 {
+		return nil
+	}
+	sort.SliceStable(in, func(a, b int) bool { return in[a].ly < in[b].ly })
+	out := []endLabel{in[0]}
+	for _, e := range in[1:] {
+		last := &out[len(out)-1]
+		if e.s == last.s && e.ly-last.ly < endLabelDY {
+			continue // "$0" ×3 → one "$0"
+		}
+		out = append(out, e)
+	}
+	for i := range out {
+		out[i].ly = math.Max(minY, math.Min(maxY, out[i].ly))
+		if i > 0 && out[i].ly < out[i-1].ly+endLabelDY {
+			out[i].ly = out[i-1].ly + endLabelDY
+		}
+	}
+	if n := len(out); out[n-1].ly > maxY {
+		out[n-1].ly = maxY
+		for i := n - 2; i >= 0; i-- {
+			if out[i].ly > out[i+1].ly-endLabelDY {
+				out[i].ly = out[i+1].ly - endLabelDY
+			}
+		}
+		// If there is not enough room for all of them, keep them on-chart
+		// (they may overlap only when more than ~ph/15 labels exist).
+		for i := range out {
+			out[i].ly = math.Max(minY, out[i].ly)
+		}
+	}
+	return out
 }

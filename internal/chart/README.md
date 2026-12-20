@@ -54,6 +54,19 @@ data := map[string]any{"Chart": chart.Line(c), "Table": c.Table()}
 </figure>
 ```
 
+### Options added in the QA fix round (all optional, zero value = old behaviour)
+
+| Field | On | What it does |
+|---|---|---|
+| `Summary string` | every chart | The insight sentence. It leads the `<desc>`, followed by `Desc` or the generated data summary (WEB-15). |
+| `Responsive bool` | every chart | Emits a 340-wide phone variant and a 640-wide desktop variant in `<div class="fc-rs">…</div>`. `chart.CSS` shows one of them with a container query (≥ 520px container → wide). `Width` is ignored. Recommended for every chart (WEB-11). |
+| `EndLabelTotal bool` | `LineChart` | On a stacked chart, the top band's end label shows the stack total (WEB-16). |
+| `RefLines []RefLine{Value, Label}` | `BarChart` | Dashed reference values on the value axis. Horizontal charts label them above the rows; vertical charts name them in the legend. |
+| `CatMarkers []CatMarker{At, Label}` | `BarChart` | A position between categories, e.g. break-even: `At: 1.6` sits 60% of the way from the 2nd to the 3rd category. Horizontal charts draw a labeled dashed rule in the gap before row `ceil(At)` (WEB-14). |
+| `Series.Overlay bool` | `LineChart` | Unstacked line on top of a stacked chart (see below). |
+
+Layout rules: in horizontal bars, every category gets a label lane above its bars (name on the left; the `Compare` delta, or "baseline" for the first row, on the right). Grid, zero, compare and reference rules are drawn only across the bar bands, never through a lane, and value labels move past a dashed rule rather than sit on it. Line end labels with the same text at the same height merge into one label ("$0"), and they stay within the plot. A series that ends early is labeled beside its own dot (or not at all when it ends at $0). The gap label goes inside the gap where it fits, otherwise in the nearest free space that no curve or marker crosses. Narrow charts get fewer y and x ticks (simplify, don't just scale).
+
 Conventions: x for `XMonths` (default) is months from now (0 = now), labeled
 Now/5y/10y, by age (`StartAge`) or calendar year (`StartYear`); `XLinear` is a plain
 number axis. On a `Stacked` chart, a series with `Overlay: true` is drawn unstacked as a
@@ -70,6 +83,11 @@ stylesheet (it is a constant — write it into `static/` or concatenate it; it h
 inline script and no `url()`). It honours `prefers-color-scheme` and an explicit
 `<html data-theme="dark|light">` toggle, and `forced-colors`.
 
+Palette (light / dark): `#257de0 #d4561c #00866a #a87500 #d43f82 #008a17 #6a4ce2 #ec4647` /
+`#338ced #e76624 #00a888 #d28e05 #e24d8b #0aac23 #9887ef #eb6263`. Every slot is ≥ 3:1 against
+the light card `#ffffff` (4.0–5.6) and the dark card `#1b1a25` (4.6–6.2). Adjacent slots pass
+the dataviz CVD validator (worst adjacent ΔE 9.0 light / 10.1 dark).
+
 Custom properties: `--fc-1` … `--fc-8` (categorical, CVD-validated order),
 `--fc-surface` (chart background: halos, rings — **set this to your card/page
 background**), `--fc-pos`, `--fc-neg` (waterfall), `--fc-good` (completed goal).
@@ -77,11 +95,14 @@ background**), `--fc-pos`, `--fc-neg` (waterfall), `--fc-good` (completed goal).
 Classes: `.fc-chart` + `.fc-line|bar|donut|progress|timeline|waterfall` (root),
 `.fc-f1…8` (fill), `.fc-l1…8` (stroke), `.fc-halo`, `.fc-ring`, `.fc-pos`,
 `.fc-neg`, `.fc-total`, `.fc-good`, `.fc-track`, `.fc-grid`, `.fc-axis`,
-`.fc-muted`, `.fc-hit` (hover targets).
+`.fc-muted`, `.fc-hit` (hover targets), and for `Responsive` output `.fc-rs` (wrapper, a size
+container), `.fc-narrow`, `.fc-wide`. Keep the wrapper a block-level child of the card so the
+container query sees the card's content width.
 
-The SVG uses `width="100%"` with a 400-unit-wide viewBox (legible at 360px). On
-wide screens constrain the container (e.g. `max-width: 720px`) so text doesn't
-grow too large.
+Without `Responsive`, the SVG uses `width="100%"` with a 340-unit-wide viewBox. Chart text is
+13–14 units, which renders at about 11px or more in a 290px-wide card (a 360px phone). On wide
+screens either use `Responsive` or cap the container (e.g. `max-width: 560px`) so the text
+doesn't grow too large.
 
 ## Visual review
 
@@ -89,5 +110,7 @@ grow too large.
 CHART_GALLERY=1 go test -run TestWriteGallery ./internal/chart/
 # optional: CHART_GALLERY_OUT=/path/gallery.html
 ```
-writes an HTML page with every chart in light, dark and phone-width columns,
-including hostile-input cases.
+writes `chart-gallery.html` and `chart-gallery-dark.html` (`data-theme="dark"`). Every sample
+is `Responsive`, and the QA reproductions (M5 delays, M2 strategy, M4 sensitivity with break-even,
+"$0" end labels, stacked total) and the hostile-input cases are included. Open them at
+390px and 1280px.

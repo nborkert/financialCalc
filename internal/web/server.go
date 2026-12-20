@@ -110,11 +110,15 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc(pattern, s.moduleHandler(m))
 	}
 	mux.HandleFunc("GET /about", s.aboutHandler)
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+	// /health is the deploy check (Cloud Run reserves some paths ending in
+	// "z", including /healthz, at its front end); /healthz stays for local use.
+	health := func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write([]byte("ok\n"))
-	})
+	}
+	mux.HandleFunc("GET /health", health)
+	mux.HandleFunc("GET /healthz", health)
 	mux.HandleFunc("GET /static/app.css", s.cssHandler)
 	mux.Handle("GET /static/", s.staticHandler())
 	mux.HandleFunc("GET /favicon.ico", func(w http.ResponseWriter, r *http.Request) {
@@ -125,6 +129,7 @@ func (s *Server) Handler() http.Handler {
 	var h http.Handler = mux
 	h = limits(h)
 	h = securityHeaders(h)
+	h = compress(h)
 	h = logRequests(s.log, h)
 	h = recoverPanics(s.log, h)
 	return h
@@ -173,7 +178,7 @@ func hrefQ(path, q string) string {
 
 func (s *Server) moduleHandler(m *Module) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		in, _ := ParseInputs(r.URL.Query())
+		in, _ := ParseQuery(r.URL.RawQuery)
 		p := s.newPage(m.Title, m, in)
 		p.Description = m.Question
 		p.Form = s.buildForm(m, in)
@@ -185,12 +190,17 @@ func (s *Server) moduleHandler(m *Module) http.HandlerFunc {
 		if p.R.Next == nil {
 			p.R.Next = nextLink(m, p.Query)
 		}
-		if r.Header.Get("X-Fragment") == "1" {
-			w.Header().Set("Vary", "X-Fragment")
+		switch r.Header.Get("X-Fragment") {
+		case "1": // results only
+			w.Header().Add("Vary", "X-Fragment")
 			s.render(w, r, "module", "results", http.StatusOK, p)
 			return
+		case "all": // form + results, so field errors refresh too (app.js)
+			w.Header().Add("Vary", "X-Fragment")
+			s.render(w, r, "module", "live", http.StatusOK, p)
+			return
 		}
-		w.Header().Set("Vary", "X-Fragment")
+		w.Header().Add("Vary", "X-Fragment")
 		s.render(w, r, "module", "layout", http.StatusOK, p)
 	}
 }

@@ -8,9 +8,9 @@ early-launch traffic it costs about **$0/month**.
 
 | Setting | Value | Why |
 |---|---|---|
-| Image | `gcr.io/distroless/static-debian12:nonroot` + one static Go binary (~10 MB) | no shell, non-root, tiny attack surface, fast cold start |
+| Image | `gcr.io/distroless/static-debian12:nonroot` (pinned by digest) + one static Go binary (~10 MB) | no shell, non-root, tiny attack surface, fast cold start |
 | `--min-instances` | 0 | scale to zero, pay nothing when idle |
-| `--max-instances` | 3 | hard cap on spend if traffic spikes or someone floods it |
+| `--max-instances` | 3 | caps instance (CPU and memory) cost; does **not** cap request fees or egress, see below |
 | `--cpu` / `--memory` | 1 / 256Mi | smallest practical size; renders are a few ms |
 | `--concurrency` | 80 | one instance serves many requests |
 | `--cpu-throttling` | on | CPU billed only while handling requests |
@@ -27,7 +27,8 @@ export REGION=us-central1
 gcloud config set project "$PROJECT_ID"
 
 # 1. Enable only the APIs we need.
-gcloud services enable run.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com
+gcloud services enable run.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com \
+  logging.googleapis.com pubsub.googleapis.com billingbudgets.googleapis.com
 
 # 2. Artifact Registry repo for images, with a cleanup policy that keeps
 #    only the 5 most recent images (storage stays at pennies).
@@ -62,20 +63,61 @@ gcloud iam service-accounts add-iam-policy-binding "$RUNTIME_SA" \
 > **Cloud Build → Settings** and grant the same three roles to whichever
 > account it shows, or pass `--service-account` to `gcloud builds submit`.
 
-### 5. Budget alert (do this before going public)
+### 5. Request-log exclusion (required, before any public traffic)
 
-In **Billing → Budgets & alerts**, create a budget for the project of, say,
-**$5/month** with email alerts at 50%, 90% and 100%. Or:
+Cloud Run's platform request log (`run.googleapis.com/requests`) stores the
+**full URL, including the query string**, with the client IP and user agent.
+On this site the query string *is* the user's salary, debts and nicknames.
+`deploy/deploy.sh` creates this exclusion on every run if it's missing and
+refuses to deploy if it can't (the account running it needs
+`roles/logging.configWriter`). To create it by hand:
 
 ```sh
+gcloud logging sinks update _Default --project="$PROJECT_ID" \
+  --add-exclusion=name=no-request-urls-first-paycheck,filter='resource.type="cloud_run_revision" AND log_id("run.googleapis.com/requests") AND resource.labels.service_name="first-paycheck"'
+```
+
+Check it: `gcloud logging sinks describe _Default --format='value(exclusions[].name)'`.
+With it in place, the only request records kept are the app's own JSON
+lines: method, path, status, size and latency. That's what the footer
+promises. If you deploy with `gcloud builds submit` directly instead of
+`deploy.sh`, create the exclusion first.
+
+### 6. Budget alert and automatic action (do this before going public)
+
+`--max-instances=3` limits instance cost, but **not** per-request fees
+($0.40 per million past 2 million) or internet egress, which is the real
+risk: one client looping on a page could move many GB an hour. The app
+gzips HTML, CSS and JS (pages shrink about 8×), which cuts this a lot but
+doesn't remove it. A budget only sends email unless you connect an action:
+
+```sh
+# Budget with alerts at 50/90/100%, published to a Pub/Sub topic.
+gcloud pubsub topics create fpp-budget
 gcloud billing budgets create --billing-account=XXXXXX-XXXXXX-XXXXXX \
   --display-name="first-paycheck" --budget-amount=5USD \
   --filter-projects="projects/${PROJECT_ID}" \
-  --threshold-rule=percent=0.5 --threshold-rule=percent=0.9 --threshold-rule=percent=1.0
+  --threshold-rule=percent=0.5 --threshold-rule=percent=0.9 --threshold-rule=percent=1.0 \
+  --notifications-rule-pubsub-topic="projects/${PROJECT_ID}/topics/fpp-budget"
 ```
 
-A budget alerts; it does not stop spending. `--max-instances=3` is what
-caps the worst case.
+The action is `deploy/kill-switch.sh`. It removes public access (Google's
+front end then rejects requests with a tiny 403 before any instance runs)
+and drops `--max-instances` to 1. `deploy/kill-switch.sh restore` undoes it.
+
+- **Manual (minimum):** when the 90% email arrives, run
+  `PROJECT_ID=... deploy/kill-switch.sh`.
+- **Automatic:** subscribe a small Cloud Run function or Cloud Build
+  trigger to `fpp-budget` that runs the same two `gcloud` commands when
+  `costAmount >= budgetAmount` in the message. Give its service account
+  `roles/run.admin` on this service only. Budget data lags actual usage
+  by hours, so this is a backstop, not a real-time limit.
+- **Rate limiting (optional, stronger):** put the service behind an
+  external HTTPS load balancer with a Cloud Armor rate-limit rule (for
+  example, 300 requests a minute per IP, then ban for 10 minutes) and
+  deploy with `--ingress=internal-and-cloud-load-balancing`. The load
+  balancer costs about $18 a month, so it's worth it only once there is
+  real traffic.
 
 ## Deploy
 
@@ -85,9 +127,13 @@ From the repo root:
 PROJECT_ID=my-project RUNTIME_SA=fpp-runtime@my-project.iam.gserviceaccount.com deploy/deploy.sh
 ```
 
-This runs `deploy/cloudbuild.yaml`: build (the Dockerfile also runs `go vet`
-and `go test`), push to Artifact Registry, `gcloud run deploy`. The script
-prints the service URL and checks `/healthz`.
+The script validates its inputs, makes sure the request-log exclusion
+exists (step 5), then runs `deploy/cloudbuild.yaml`: a preflight that fails
+if `_RUNTIME_SA` is empty or is the default compute account, build (the
+Dockerfile also runs `go vet` and `go test`), push to Artifact Registry,
+`gcloud run deploy`. It prints the service URL and checks `/health`. (Cloud
+Run's front end reserves some paths ending in `z`, so `/healthz` is for
+local use only.)
 
 To redeploy an image you already built:
 
@@ -97,6 +143,25 @@ MODE=image IMAGE=us-central1-docker.pkg.dev/my-project/web/first-paycheck:TAG \
 ```
 
 Build locally instead: `make docker` then `docker run -p 8080:8080 first-paycheck`.
+
+### Updating pinned images
+
+The Dockerfile and `cloudbuild.yaml` pin every image by `@sha256:` digest
+so builds are reproducible. To move to a new version, look up the
+multi-arch index digest and replace it:
+
+```sh
+# Docker Hub (golang)
+TOKEN=$(curl -fsS "https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/golang:pull" | sed 's/.*"token":"\([^"]*\)".*/\1/')
+curl -fsSI -H "Authorization: Bearer $TOKEN" \
+  -H "Accept: application/vnd.oci.image.index.v1+json" \
+  https://registry-1.docker.io/v2/library/golang/manifests/1.27.5-bookworm | grep -i docker-content-digest
+# gcr.io (distroless, cloud-builders, cloud-sdk)
+curl -fsSI -H "Accept: application/vnd.oci.image.index.v1+json" \
+  https://gcr.io/v2/distroless/static-debian12/manifests/nonroot | grep -i docker-content-digest
+```
+
+Or let Dependabot or Renovate (`docker` ecosystem) open the update PRs.
 
 ## Expected cost
 
@@ -113,20 +178,15 @@ views a month stays far inside it.
 | Cloud Logging (50 GiB free) | $0 |
 | **Total** | **~$0** |
 
-Costs only appear with sustained heavy traffic, and `--max-instances=3`
-bounds them.
+Costs only appear with sustained heavy traffic. `--max-instances=3` bounds
+instance cost, but not request fees or egress; the budget action in step 6
+is the backstop for those.
 
 ## Privacy in production
 
-- Request logs record method, path, status, size and latency only, never the
-  query string (which contains the user's numbers), the client IP or the
-  user agent. Cloud Run's own request log (`run.googleapis.com/requests`)
-  does record full URLs; to keep query strings out of Cloud Logging entirely,
-  add a log exclusion:
-
-  ```sh
-  gcloud logging sinks update _Default --project="$PROJECT_ID" \
-    --add-exclusion=name=no-request-urls,filter='logName:"run.googleapis.com%2Frequests"'
-  ```
+- The app's logs record method, path, status, size and latency only, never
+  the query string (which contains the user's numbers), the client IP or the
+  user agent. Cloud Run's own request log does record full URLs, which is
+  why the exclusion in step 5 is required and `deploy.sh` enforces it.
 - No cookies, no analytics, no third-party requests. Pages are sent with
   `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.

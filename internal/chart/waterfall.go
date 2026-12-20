@@ -20,12 +20,16 @@ type Step struct {
 // e.g. gross pay → taxes → loans → rent → savings. Rows are horizontal so
 // labels stay readable on narrow screens.
 type WaterfallChart struct {
-	ID     string
-	Title  string
-	Desc   string
-	Width  int // viewBox width (default 400)
-	Steps  []Step
-	Format Format
+	ID    string
+	Title string
+	Desc  string
+	// Summary is the insight sentence; it leads the <desc>.
+	Summary string
+	Width   int // viewBox width (default 340)
+	// Responsive emits a phone and a desktop variant (see LineChart).
+	Responsive bool
+	Steps      []Step
+	Format     Format
 }
 
 type wstep struct {
@@ -56,10 +60,16 @@ func (c WaterfallChart) steps() []wstep {
 
 // Waterfall renders a horizontal waterfall chart.
 func Waterfall(c WaterfallChart) template.HTML {
-	W, _ := dims(c.Width, 0, 400, 0)
+	if c.Responsive {
+		n, w := c, c
+		n.Responsive, w.Responsive = false, false
+		n.Width, w.Width = narrowW, wideW
+		return responsive(Waterfall(n), Waterfall(w))
+	}
+	W, _ := dims(c.Width, 0, defaultW, 0)
 	st := c.steps()
 	if len(st) == 0 {
-		return emptyState("waterfall", W, 120, c.ID, c.Title, c.Desc)
+		return emptyState("waterfall", W, 120, c.ID, c.Title, joinDesc(c.Summary, c.Desc, nil))
 	}
 	lo, hi := 0.0, 0.0
 	labelColW, valW := 0.0, 0.0
@@ -133,6 +143,7 @@ func Waterfall(c WaterfallChart) template.HTML {
 		}
 		desc = "Waterfall chart. " + strings.Join(parts, "; ") + "; ending at " + formatFull(st[len(st)-1].v1, c.Format) + "."
 	}
+	desc = joinDesc(c.Summary, desc, nil)
 	return svgDoc("waterfall", W, H, c.ID, c.Title, desc, "", b.String())
 }
 

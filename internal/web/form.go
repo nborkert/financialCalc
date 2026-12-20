@@ -26,7 +26,15 @@ type FieldView struct {
 	Options              []selOption
 	Checked              bool
 	Msg                  string // adjustment / validation message
+	Note                 string // informational note (not an adjustment)
 	Glossary             string
+	// Slider: a JS-enhanced range control paired with the text input. The
+	// text input carries the name (exact value, works without JS); the
+	// range has no name, so a shared off-step value is never snapped.
+	Slider                          bool
+	SliderMin, SliderMax, SliderVal string
+	ValueText                       string // aria-valuetext, e.g. "$200 a month"
+	Per                             string // spoken unit suffix, e.g. " a month"
 }
 
 // HasMsg reports whether the field has an adjustment message.
@@ -135,7 +143,7 @@ func (s *Server) buildForm(m *Module, in *Inputs) *Form {
 }
 
 func fieldView(key string, in *Inputs) FieldView {
-	fv := FieldView{Key: key, ID: "in-" + key, Msg: in.MessageFor(key)}
+	fv := FieldView{Key: key, ID: "in-" + key, Msg: in.MessageFor(key), Note: in.NoteFor(key)}
 	switch key {
 	case "st":
 		fv.Label, fv.Control = "Payoff order", "radio"
@@ -189,12 +197,16 @@ func fieldView(key string, in *Inputs) FieldView {
 		fv.Display = inputValue(v, nf.Unit)
 	}
 	fv.Control = "text"
-	if nf.Slider && v >= nf.Min && v <= nf.SliderMax {
-		fv.Control = "range"
-		fv.Max = formatParam(nf.SliderMax)
+	if nf.Slider {
+		fv.Slider = true
+		fv.SliderMin = formatParam(nf.Min)
+		fv.SliderMax = formatParam(nf.SliderMax)
+		fv.SliderVal = inputValue(math.Max(nf.Min, math.Min(v, nf.SliderMax)), nf.Unit)
 		if fv.Step == "" {
 			fv.Step = "1"
 		}
+		fv.ValueText = fv.Display + nf.Per
+		fv.Per = nf.Per
 	}
 	if key == "agi" && !in.IsSet("agi") {
 		fv.Value = ""

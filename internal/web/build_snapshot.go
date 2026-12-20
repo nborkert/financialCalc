@@ -49,7 +49,9 @@ func buildSnapshot(s *Server, in *Inputs) *Results {
 
 	rentPct := r.RentShare * 100
 	rentStat := Stat{Label: "Rent share of take-home", Value: fmtPct1(rentPct), Sub: "Guideline: 30% or less"}
-	if r.RentOverReference {
+	if r.RentShareUndefined {
+		rentStat.Value, rentStat.Sub = "n/a", "enter your take-home pay"
+	} else if r.RentOverReference {
 		rentStat.Tone = "warn"
 	}
 	cushion := Stat{Label: "Emergency cushion", Value: strconv.FormatFloat(math.Round(r.EmergencyMonths*100)/100, 'f', 2, 64) + " mo",
@@ -81,10 +83,6 @@ func buildSnapshot(s *Server, in *Inputs) *Results {
 	if r.Overspent {
 		res.Notices = append(res.Notices, Notice{Tone: "warn",
 			Text: "Your essentials and minimums exceed take-home pay. The calculators that use extra cash start at $0 extra until this changes."})
-	}
-	if r.Over401kLimit {
-		res.Notices = append(res.Notices, Notice{Tone: "warn",
-			Text: "Your 401(k) contribution of " + fmtMoney(dollars(r.EmployeeContribution)) + " a year is above the 2026 IRS employee limit of " + fmtMoney(dollars(finance.Limit401k2026)) + "."})
 	}
 	for _, d := range r.Debts {
 		if d.NeverPaysOff {
@@ -188,11 +186,14 @@ func paycheckFigure(in *Inputs, r finance.SnapshotResult) Figure {
 	switch {
 	case r.Overspent:
 		ins = Insight{Pre: "Your bills add up to more than your paycheck: you're short ", Strong: fmtMoney(-dollars(r.FreeCashFlow)) + " a month", Post: "."}
+	case r.RentShareUndefined:
+		ins = Insight{Pre: "Enter your take-home pay to ", Strong: "see where your paycheck goes", Post: "."}
 	case r.RentOverReference:
 		ins = Insight{Pre: "About ", Strong: fmtPct1(freePct) + " of your paycheck is truly free", Post: ", and rent takes " + fmtPct1(r.RentShare*100) + ", above the 30% guideline."}
 	default:
 		ins = Insight{Pre: "About ", Strong: fmtPct1(freePct) + " of your paycheck is truly free", Post: ", and rent is within the 30% guideline."}
 	}
+	c.Summary, c.Responsive = ins.Text(), true
 	return fig("fig-paycheck", "Where your paycheck goes", ins, chart.Waterfall(c), c.Table())
 }
 
@@ -212,11 +213,18 @@ func rentFigure(r finance.SnapshotResult) Figure {
 		Series:     []chart.BarSeries{{Name: "Per month", Values: []float64{guide, rent}, Color: 4}},
 		Horizontal: true, Compare: true, HideLegend: true}
 	ins := Insight{Pre: "Rent takes ", Strong: fmtPct1(share), Post: " of your take-home pay."}
-	if r.RentOverReference {
+	if r.RentShareUndefined {
+		// No guideline without take-home pay: show the rent alone.
+		c.Categories = []string{"Your rent + utilities"}
+		c.Series[0].Values = []float64{rent}
+		c.Compare = false
+		ins = Insight{Pre: "Rent share: ", Strong: "n/a, enter your take-home pay", Post: " to compare rent with the 30% guideline."}
+	} else if r.RentOverReference {
 		ins.Post = " of your take-home, " + fmtMoney(rent-guide) + " a month above the 30% line. Half of U.S. renters are in the same spot."
 	} else if r.Input.TakeHome > 0 {
 		ins.Post = " of your take-home, " + fmtMoney(guide-rent) + " a month under the 30% line."
 	}
+	c.Summary, c.Responsive = ins.Text(), true
 	return fig("fig-rent", "Rent check", ins, chart.Bar(c), c.Table())
 }
 
@@ -257,5 +265,6 @@ func debtSnapshotFigure(r finance.SnapshotResult) Figure {
 	} else {
 		ins.Post = ". " + big.Debt.Label + " is bigger (" + fmtMoney(dollars(big.Debt.Balance)) + ") but cheaper."
 	}
+	c.Summary, c.Responsive = ins.Text(), true
 	return fig("fig-debts", "Debt snapshot", ins, chart.Bar(c), c.Table())
 }

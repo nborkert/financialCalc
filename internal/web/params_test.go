@@ -105,7 +105,6 @@ func TestParseInputsClampsAndTells(t *testing.T) {
 		{"years whole", "yrs=10.6", func(i *Inputs) bool { return i.Years == 11 }, "whole numbers"},
 		{"stop age before age", "age=40&tage=30", func(i *Inputs) bool { return i.TargetAge == 41 }, "must be after your current age"},
 		{"delay longer than span", "age=60&tage=65&dly=20", func(i *Inputs) bool { return i.Delay == 5 }, "can't wait longer"},
-		{"irs limit", "sal=200000&k=20", func(i *Inputs) bool { return i.Contrib == 20 }, "2026 IRS limit"},
 		{"bad strategy", "st=random", func(i *Inputs) bool { return !i.Snowball }, "Avalanche"},
 		{"bad target", "tgt=99", func(i *Inputs) bool { return i.Target == 0 }, "example $30,000"},
 		{"missing target", "tgt=5", func(i *Inputs) bool { return i.Target == 0 }, "no longer exists"},
@@ -293,5 +292,43 @@ func TestFormat(t *testing.T) {
 		if tt.got != tt.want {
 			t.Errorf("case %d: got %q, want %q", i, tt.got, tt.want)
 		}
+	}
+}
+
+// WEB-17: the IRS limit is a note on the field, not an adjustment (the
+// value is kept as entered).
+func TestIRSLimitIsANoteNotAnAdjustment(t *testing.T) {
+	q, _ := url.ParseQuery("sal=200000&k=20")
+	in, adjusted := ParseInputs(q)
+	if adjusted || in.Contrib != 20 {
+		t.Errorf("adjusted=%v contrib=%v; want no adjustment and 20", adjusted, in.Contrib)
+	}
+	if !strings.Contains(in.NoteFor("k"), "2026 IRS limit") {
+		t.Errorf("missing IRS note: %q", in.NoteFor("k"))
+	}
+}
+
+// SEC-I1: truncation never leaves a trailing space, so Query() is a fixed point.
+func TestLabelTruncationTrimsSpace(t *testing.T) {
+	label := strings.Repeat("a", 39) + " b"
+	in, _ := ParseInputs(url.Values{"d1l": {label}, "d1b": {"10"}, "d1m": {"10"}})
+	if got := in.Debts[0].Label; got != strings.Repeat("a", 39) {
+		t.Errorf("label = %q", got)
+	}
+	q, _ := url.ParseQuery(in.Query())
+	in2, _ := ParseInputs(q)
+	if in.Query() != in2.Query() {
+		t.Errorf("query not a fixed point: %q vs %q", in.Query(), in2.Query())
+	}
+}
+
+func TestMalformedQueryAndHighDebtKeysAreReported(t *testing.T) {
+	in, adjusted := ParseQuery("th=%ZZ&sal=70000")
+	if !adjusted || in.Salary != 70000 || in.MessageFor("link") == "" {
+		t.Errorf("malformed query: adjusted=%v sal=%v msg=%q", adjusted, in.Salary, in.MessageFor("link"))
+	}
+	in, _ = ParseQuery("d1=cc,100,10,20&d13b=5")
+	if in.MessageFor("debts") == "" {
+		t.Errorf("d13 ignored silently")
 	}
 }

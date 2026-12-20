@@ -17,10 +17,14 @@ type Milestone struct {
 // ProgressChart is a goal meter, e.g. emergency-fund progress toward six
 // months of expenses with ticks at one and three months.
 type ProgressChart struct {
-	ID         string
-	Title      string
-	Desc       string
-	Width      int    // viewBox width (default 400)
+	ID    string
+	Title string
+	Desc  string
+	// Summary is the insight sentence; it leads the <desc>.
+	Summary string
+	Width   int // viewBox width (default 340)
+	// Responsive emits a phone and a desktop variant (see LineChart).
+	Responsive bool
 	Label      string // shown above the bar, e.g. "Emergency fund"
 	Current    float64
 	Goal       float64
@@ -46,10 +50,16 @@ func (c ProgressChart) values() (cur, goal, scale float64, ms []Milestone) {
 
 // Progress renders a goal meter with optional milestone ticks.
 func Progress(c ProgressChart) template.HTML {
-	W, _ := dims(c.Width, 0, 400, 0)
+	if c.Responsive {
+		n, w := c, c
+		n.Responsive, w.Responsive = false, false
+		n.Width, w.Width = narrowW, wideW
+		return responsive(Progress(n), Progress(w))
+	}
+	W, _ := dims(c.Width, 0, defaultW, 0)
 	cur, goal, scale, ms := c.values()
 	if scale <= 0 {
-		return emptyState("progress", W, 120, c.ID, c.Title, c.Desc)
+		return emptyState("progress", W, 120, c.ID, c.Title, joinDesc(c.Summary, c.Desc, nil))
 	}
 	pctDone := 0.0
 	if goal > 0 {
@@ -149,6 +159,7 @@ func Progress(c ProgressChart) template.HTML {
 		}
 		desc += "."
 	}
+	desc = joinDesc(c.Summary, desc, nil)
 	return svgDoc("progress", W, H, c.ID, c.Title, desc, "", b.String())
 }
 
@@ -184,10 +195,14 @@ type Event struct {
 // in proportion to time (within readable bounds) and the time between
 // events is printed on the rail, so it reads well on a narrow phone.
 type TimelineChart struct {
-	ID         string
-	Title      string
-	Desc       string
-	Width      int // viewBox width (default 400)
+	ID    string
+	Title string
+	Desc  string
+	// Summary is the insight sentence; it leads the <desc>.
+	Summary string
+	Width   int // viewBox width (default 340)
+	// Responsive emits a phone and a desktop variant (see LineChart).
+	Responsive bool
 	StartYear  int // with StartMonth, dates print as "Mar 2031"
 	StartMonth int // 1–12
 	StartAge   int // optional: appends "age 27" to each date
@@ -250,10 +265,16 @@ func duration(m int) string {
 
 // Timeline renders a vertical milestone timeline.
 func Timeline(c TimelineChart) template.HTML {
-	W, _ := dims(c.Width, 0, 400, 0)
+	if c.Responsive {
+		n, w := c, c
+		n.Responsive, w.Responsive = false, false
+		n.Width, w.Width = narrowW, wideW
+		return responsive(Timeline(n), Timeline(w))
+	}
+	W, _ := dims(c.Width, 0, defaultW, 0)
 	ev := c.events()
 	if len(ev) == 0 {
-		return emptyState("timeline", W, 120, c.ID, c.Title, c.Desc)
+		return emptyState("timeline", W, 120, c.ID, c.Title, joinDesc(c.Summary, c.Desc, nil))
 	}
 	dateW := 0.0
 	for _, e := range ev {
@@ -279,7 +300,7 @@ func Timeline(c TimelineChart) template.HTML {
 			gap := int(e.Month - ev[i-1].Month)
 			if gap > 0 {
 				mid := (ys[i-1] + yy) / 2
-				text(&b, railX+8, mid+4, "", `font-size="11" `+attrMuted, "+"+duration(gap))
+				text(&b, railX+8, mid+4, "", `font-size="`+f(fsSmall)+`" `+attrMuted, "+"+duration(gap))
 			}
 		}
 		s := slot(e.Color, 0)
@@ -303,6 +324,7 @@ func Timeline(c TimelineChart) template.HTML {
 		}
 		desc = "Timeline. " + strings.Join(parts, "; ") + "."
 	}
+	desc = joinDesc(c.Summary, desc, nil)
 	return svgDoc("timeline", W, H, c.ID, c.Title, desc, "", b.String())
 }
 

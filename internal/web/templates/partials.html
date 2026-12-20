@@ -11,7 +11,8 @@
 {{- $d := "" -}}
 {{- if .Help}}{{$d = printf "%s-help" .ID}}{{end -}}
 {{- if .Msg}}{{$d = printf "%s %s-msg" $d .ID}}{{end -}}
-<div class="field field-{{.Control}}{{if .Msg}} has-msg{{end}}">
+{{- if .Note}}{{$d = printf "%s %s-note" $d .ID}}{{end -}}
+<div class="field field-{{.Control}}{{if .Slider}} field-slider{{end}}{{if .Msg}} has-msg{{end}}">
 {{- if eq .Control "radio"}}
   <fieldset class="seg"{{if $d}} aria-describedby="{{$d}}"{{end}}>
     <legend>{{.Label}}</legend>
@@ -27,24 +28,27 @@
   <div class="label-row">
     <label for="{{.ID}}">{{.Label}}</label>
     {{- if .Glossary}}<button type="button" class="gloss" popovertarget="g-{{.Glossary}}" aria-label="What does {{.Label}} mean?">?</button>{{end}}
-    {{- if eq .Control "range"}}<output class="live-val" for="{{.ID}}" id="{{.ID}}-out" data-prefix="{{.Prefix}}" data-suffix="{{.Suffix}}">{{.Display}}</output>{{end}}
+    {{- if .Slider}}<output class="live-val" for="{{.ID}}-range" id="{{.ID}}-out" data-prefix="{{.Prefix}}" data-suffix="{{.Suffix}}" data-per="{{.Per}}">{{.Display}}</output>{{end}}
   </div>
   {{- if eq .Control "select"}}
   <select id="{{.ID}}" name="{{.Key}}"{{if $d}} aria-describedby="{{$d}}"{{end}}>
     {{- range .Options}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}
   </select>
-  {{- else if eq .Control "range"}}
-  <input type="range" id="{{.ID}}" name="{{.Key}}" min="{{.Min}}" max="{{.Max}}" step="{{.Step}}" value="{{.Value}}"{{if $d}} aria-describedby="{{$d}}"{{end}}>
   {{- else}}
   <div class="affix{{if .Prefix}} has-pre{{end}}{{if .Suffix}} has-suf{{end}}">
     {{- if .Prefix}}<span class="pre" aria-hidden="true">{{.Prefix}}</span>{{end -}}
     <input type="text" inputmode="decimal" autocomplete="off" spellcheck="false" id="{{.ID}}" name="{{.Key}}" value="{{.Value}}" maxlength="16"{{with .Placeholder}} placeholder="{{.}}"{{end}}{{if .Msg}} aria-invalid="true"{{end}}{{if $d}} aria-describedby="{{$d}}"{{end}}>
     {{- if .Suffix}}<span class="suf" aria-hidden="true">{{.Suffix}}</span>{{end -}}
   </div>
+  {{- if .Slider}}
+  <label class="sr-only" for="{{.ID}}-range">{{.Label}} slider</label>
+  <input type="range" id="{{.ID}}-range" data-sync="{{.ID}}" min="{{.SliderMin}}" max="{{.SliderMax}}" step="{{.Step}}" value="{{.SliderVal}}" aria-valuetext="{{.ValueText}}" hidden>
+  {{- end}}
   {{- end}}
 {{- end}}
   {{- if .Help}}<p class="help" id="{{.ID}}-help">{{.Help}}</p>{{end}}
   {{- if .Msg}}<p class="msg" id="{{.ID}}-msg"><span class="msg-icon" aria-hidden="true">!</span> {{.Msg}}</p>{{end}}
+  {{- if .Note}}<p class="msg" id="{{.ID}}-note"><span class="msg-icon" aria-hidden="true">i</span> {{.Note}}</p>{{end}}
 </div>
 {{end}}
 
@@ -121,7 +125,7 @@
     {{range .Stats}}<li class="stat{{with .Tone}} stat-{{.}}{{end}}"><span class="stat-label">{{.Label}}</span><span class="stat-value">{{.Value}}</span>{{with .Sub}}<span class="stat-sub">{{.}}</span>{{end}}</li>{{end}}
   </ul>
   {{end}}
-  {{range .Notices}}<div class="callout callout-{{.Tone}}"><p>{{.Text}}{{if .Href}} <a href="{{.Href}}" rel="noopener noreferrer">{{.LinkText}}</a>{{end}}</p></div>{{end}}
+  {{range .Notices}}<div class="callout callout-{{.Tone}}"><p>{{.Text}}{{if .Href}} <a href="{{.Href}}" rel="noopener noreferrer">{{.LinkText}}</a>{{end}}{{if .Glossary}} <button type="button" class="gloss" popovertarget="g-{{.Glossary}}" aria-label="What does {{.Term}} mean?">?</button>{{end}}</p></div>{{end}}
   {{if .Ladder}}
   <section class="card ladder-card" aria-labelledby="ladder-h">
     <h2 id="ladder-h">Your next-dollar ladder</h2>

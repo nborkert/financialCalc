@@ -79,6 +79,8 @@ type Notice struct {
 	Text     string
 	Href     string
 	LinkText string
+	Glossary string // optional glossary popover id suffix (g-<Glossary>)
+	Term     string // what the glossary button explains
 }
 
 // Figure is one chart (or a small multiple of charts) with its insight

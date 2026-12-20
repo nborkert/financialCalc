@@ -38,7 +38,9 @@
 //
 // Root element: <svg class="fc-chart fc-<kind>"> where kind is line, bar,
 // donut, progress, timeline or waterfall. It sets width="100%" and a viewBox,
-// so it scales to its container (legible down to 360px wide).
+// so it scales to its container. The default viewBox is 340 wide, close to
+// a phone card, so 13px text stays ≥ 11px at a 360px viewport; set
+// Responsive for a separate wide desktop variant.
 //
 // Custom properties (set on .fc-chart or any ancestor):
 //
@@ -61,6 +63,9 @@
 //	.fc-grid .fc-axis grid lines and baseline (currentColor, low opacity)
 //	.fc-muted         secondary text (currentColor at reduced opacity)
 //	.fc-hit           transparent hover targets carrying <title> tooltips
+//	.fc-rs            Responsive wrapper (a size container) holding
+//	.fc-narrow        the 340-wide phone variant and
+//	.fc-wide          the 640-wide desktop variant (shown at ≥ 520px)
 package chart
 
 import (
@@ -93,11 +98,14 @@ type Table struct {
 	Rows    [][]string
 }
 
-// PaletteLight and PaletteDark hold the default light and dark categorical colors (slots 1–8).
-// The order is the colorblind-safety mechanism: adjacent slots are validated
-// for CVD separation. Assign slots in order; never cycle past 8.
+// PaletteLight and PaletteDark hold the default light and dark categorical
+// colors (slots 1–8). The order is the colorblind-safety mechanism: adjacent
+// slots are validated for CVD separation (worst adjacent ΔE 9.0 light /
+// 10.1 dark under simulated CVD, ≥ 17 normal vision). Every slot is ≥ 3:1
+// against the light card (#ffffff, 4.0–5.6:1) and the dark card (#1b1a25,
+// 4.6–6.2:1). Assign slots in order; never cycle past 8.
 var (
-	PaletteLight = [8]string{"#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"}
+	PaletteLight = [8]string{"#257de0", "#d4561c", "#00866a", "#a87500", "#d43f82", "#008a17", "#6a4ce2", "#ec4647"}
 	PaletteDark  = [8]string{"#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"}
 )
 
@@ -105,7 +113,7 @@ var (
 // (prefers-color-scheme, plus an explicit [data-theme] toggle on <html>).
 // Serve it from a static .css file or concatenate it into the site CSS.
 const CSS = `/* financialCalc chart theme (internal/chart) */
-.fc-chart{--fc-1:#257de0;--fc-2:#f47230;--fc-3:#00b894;--fc-4:#f2a600;--fc-5:#ee7fac;--fc-6:#008a17;--fc-7:#6a4ce2;--fc-8:#ec4647;--fc-surface:#ffffff;--fc-good:#008a17;display:block;width:100%;height:auto;overflow:visible}
+.fc-chart{--fc-1:#257de0;--fc-2:#d4561c;--fc-3:#00866a;--fc-4:#a87500;--fc-5:#d43f82;--fc-6:#008a17;--fc-7:#6a4ce2;--fc-8:#ec4647;--fc-surface:#ffffff;--fc-good:#008a17;display:block;width:100%;height:auto;overflow:visible}
 @media (prefers-color-scheme:dark){:root:where(:not([data-theme="light"])) .fc-chart{--fc-1:#338ced;--fc-2:#e76624;--fc-3:#00a888;--fc-4:#d28e05;--fc-5:#e24d8b;--fc-6:#0aac23;--fc-7:#9887ef;--fc-8:#eb6263;--fc-surface:#191919;--fc-good:#0aac23}}
 :root[data-theme="dark"] .fc-chart{--fc-1:#338ced;--fc-2:#e76624;--fc-3:#00a888;--fc-4:#d28e05;--fc-5:#e24d8b;--fc-6:#0aac23;--fc-7:#9887ef;--fc-8:#eb6263;--fc-surface:#191919;--fc-good:#0aac23}
 .fc-f1{fill:var(--fc-1)}.fc-f2{fill:var(--fc-2)}.fc-f3{fill:var(--fc-3)}.fc-f4{fill:var(--fc-4)}
@@ -116,6 +124,8 @@ const CSS = `/* financialCalc chart theme (internal/chart) */
 .fc-pos{fill:var(--fc-pos,var(--fc-1))}.fc-neg{fill:var(--fc-neg,var(--fc-2))}
 .fc-good{fill:var(--fc-good)}
 .fc-hit:hover{fill:currentColor;fill-opacity:.06}
+.fc-rs{container-type:inline-size;width:100%}.fc-rs>.fc-wide{display:none}
+@container (min-width:520px){.fc-rs>.fc-narrow{display:none}.fc-rs>.fc-wide{display:block}}
 @media (forced-colors:active){.fc-chart [class*="fc-f"],.fc-pos,.fc-neg,.fc-good{fill:CanvasText}.fc-chart [class*="fc-l"]{stroke:CanvasText}.fc-halo,.fc-ring{stroke:Canvas}}
 `
 
@@ -123,10 +133,18 @@ const (
 	maxLabelRunes = 80
 	maxMagnitude  = 1e15
 	fontStack     = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
-	fsBase        = 13.0
-	fsSmall       = 12.0
-	fsBig         = 16.0
-	idToken       = "\x00ID\x00"
+	fsBase        = 14.0
+	fsSmall       = 13.0
+	fsBig         = 17.0
+	// defaultW is the default viewBox width. It is close to the width a
+	// chart actually gets on a phone, so text renders near its nominal
+	// size (13px → ~11px at a 360px viewport). Use Responsive for a wide
+	// desktop variant.
+	defaultW = 340.0
+	// narrowW / wideW are the two variants emitted when Responsive is set.
+	narrowW = 340
+	wideW   = 640
+	idToken = "\x00ID\x00"
 )
 
 // clean returns a finite value clamped to ±maxMagnitude.
@@ -168,6 +186,40 @@ func esc(s string) string {
 // textW estimates rendered text width in user units.
 func textW(s string, fs float64) float64 {
 	return float64(utf8.RuneCountInString(s)) * fs * 0.58
+}
+
+// textWB estimates the width of bold text (wider than regular).
+func textWB(s string, fs float64) float64 {
+	return float64(utf8.RuneCountInString(s)) * fs * 0.64
+}
+
+// responsive wraps a narrow (phone) and a wide (desktop) rendering of the
+// same chart; chart.CSS shows exactly one of them with a container query,
+// so each variant keeps text near its nominal size and the narrow one gets
+// fewer ticks instead of just shrinking. Without container-query support
+// only the narrow variant shows.
+func responsive(narrow, wide template.HTML) template.HTML {
+	return template.HTML(`<div class="fc-rs"><div class="fc-narrow">`) + narrow +
+		template.HTML(`</div><div class="fc-wide">`) + wide + template.HTML(`</div></div>`)
+}
+
+// joinDesc builds the <desc> text: the caller's insight sentence first,
+// then the explicit Desc or, failing that, the generated data summary.
+func joinDesc(summary, desc string, auto func() string) string {
+	if desc == "" && auto != nil {
+		desc = auto()
+	}
+	summary = strings.TrimSpace(summary)
+	if summary == "" {
+		return desc
+	}
+	if !strings.HasSuffix(summary, ".") && !strings.HasSuffix(summary, "!") && !strings.HasSuffix(summary, "?") {
+		summary += "."
+	}
+	if desc == "" {
+		return summary
+	}
+	return summary + " " + desc
 }
 
 // fitText truncates s so its estimated width fits in w.
@@ -505,6 +557,7 @@ type legendItem struct {
 	label string
 	line  bool // draw as a line key instead of a square
 	dash  bool
+	ref   bool // neutral dashed reference-line key (ignores slot)
 }
 
 // legend lays items out in rows starting at (x, y) within width w and
@@ -522,7 +575,10 @@ func legend(b *strings.Builder, items []legendItem, x, y, w float64) float64 {
 			cx = x
 			cy += rowH
 		}
-		if it.line {
+		if it.ref {
+			b.WriteString(`<line x1="` + f(cx) + `" y1="` + f(cy+6) + `" x2="` + f(cx+12) + `" y2="` + f(cy+6) +
+				`" stroke="currentColor" stroke-opacity="0.6" stroke-width="1.5" stroke-dasharray="3 2" class="fc-axis"/>`)
+		} else if it.line {
 			dash := ""
 			if it.dash {
 				dash = ` stroke-dasharray="4 3"`

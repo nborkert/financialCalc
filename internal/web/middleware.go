@@ -1,16 +1,20 @@
 package web
 
 import (
+	"compress/gzip"
+	"io"
 	"log/slog"
 	"net/http"
 	"runtime/debug"
+	"strings"
+	"sync"
 	"time"
 )
 
 // ContentSecurityPolicy is sent on every response. No inline script or
 // style is allowed; charts are inline SVG using presentation attributes
 // and classes only.
-const ContentSecurityPolicy = "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; " +
+const ContentSecurityPolicy = "default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; " +
 	"connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 
 func securityHeaders(next http.Handler) http.Handler {
@@ -31,13 +35,22 @@ func securityHeaders(next http.Handler) http.Handler {
 
 // limits enforces the 2 KB query limit (PRD §6.4) and caps request bodies.
 // Calculators are GET-only, so no body is ever needed.
+// tooLongPage is a static page (no user data) for over-long links.
+const tooLongPage = `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Link too long - First Paycheck Planner</title><link rel="stylesheet" href="/static/app.css"></head>
+<body><main class="wrap"><h1>This link is too long</h1>
+<p>A saved scenario can be at most 2 KB. This usually happens with many debts that have long nicknames.</p>
+<p><a href="/">Start again</a> and use shorter nicknames, or fewer debts.</p></main></body></html>
+`
+
 func limits(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if len(r.URL.RawQuery) > MaxQueryBytes {
-			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.Header().Set("Cache-Control", "no-store")
 			w.WriteHeader(http.StatusRequestURITooLong)
-			_, _ = w.Write([]byte("This link is too long (over 2 KB). Start again at /.\n"))
+			_, _ = w.Write([]byte(tooLongPage))
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 1024)
@@ -107,5 +120,120 @@ func recoverPanics(log *slog.Logger, next http.Handler) http.Handler {
 			}
 		}()
 		next.ServeHTTP(w, r)
+	})
+}
+
+// gzipMinBytes: smaller bodies aren't worth compressing.
+const gzipMinBytes = 1024
+
+var gzipPool = sync.Pool{New: func() any { w, _ := gzip.NewWriterLevel(io.Discard, gzip.DefaultCompression); return w }}
+
+// compressible reports whether a Content-Type is text-like.
+func compressible(ct string) bool {
+	ct, _, _ = strings.Cut(ct, ";")
+	switch strings.TrimSpace(ct) {
+	case "text/html", "text/css", "text/javascript", "application/javascript", "image/svg+xml", "text/plain":
+		return true
+	}
+	return false
+}
+
+// acceptsGzip reports whether the request allows gzip (q > 0).
+func acceptsGzip(r *http.Request) bool {
+	for _, part := range strings.Split(r.Header.Get("Accept-Encoding"), ",") {
+		enc, params, _ := strings.Cut(strings.TrimSpace(part), ";")
+		if !strings.EqualFold(strings.TrimSpace(enc), "gzip") {
+			continue
+		}
+		q := strings.ReplaceAll(strings.TrimSpace(params), " ", "")
+		return q != "q=0" && q != "q=0.0" && q != "q=0.00" && q != "q=0.000"
+	}
+	return false
+}
+
+// gzipWriter buffers the first gzipMinBytes so tiny responses are sent
+// as-is, then decides once (by Content-Type and size) whether to compress.
+type gzipWriter struct {
+	http.ResponseWriter
+	status  int
+	buf     []byte
+	gz      *gzip.Writer
+	decided bool
+}
+
+func (g *gzipWriter) WriteHeader(code int) {
+	if g.status == 0 {
+		g.status = code
+	}
+}
+
+func (g *gzipWriter) Write(p []byte) (int, error) {
+	if g.status == 0 {
+		g.status = http.StatusOK
+	}
+	if g.decided {
+		if g.gz != nil {
+			return g.gz.Write(p)
+		}
+		return g.ResponseWriter.Write(p)
+	}
+	g.buf = append(g.buf, p...)
+	if len(g.buf) >= gzipMinBytes {
+		if err := g.decide(true); err != nil {
+			return 0, err
+		}
+	}
+	return len(p), nil
+}
+
+// decide picks compression (big is true once enough bytes are buffered),
+// writes the header, and flushes the buffer.
+func (g *gzipWriter) decide(big bool) error {
+	g.decided = true
+	h := g.Header()
+	if big && h.Get("Content-Encoding") == "" && g.status == http.StatusOK && compressible(h.Get("Content-Type")) {
+		h.Del("Content-Length")
+		h.Set("Content-Encoding", "gzip")
+		g.gz = gzipPool.Get().(*gzip.Writer)
+		g.gz.Reset(g.ResponseWriter)
+	}
+	g.ResponseWriter.WriteHeader(g.status)
+	var err error
+	if g.gz != nil {
+		_, err = g.gz.Write(g.buf)
+	} else if len(g.buf) > 0 {
+		_, err = g.ResponseWriter.Write(g.buf)
+	}
+	g.buf = nil
+	return err
+}
+
+func (g *gzipWriter) finish() {
+	if !g.decided {
+		if g.status == 0 {
+			g.status = http.StatusOK
+		}
+		_ = g.decide(false)
+	}
+	if g.gz != nil {
+		_ = g.gz.Close()
+		gzipPool.Put(g.gz)
+		g.gz = nil
+	}
+}
+
+// compress gzips text responses of 1 KB or more when the client accepts it.
+// HTML pages are ~30-60 KB of inline SVG and shrink about 85%, which cuts
+// egress cost (SEC-M2). HEAD requests pass through untouched.
+func compress(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Add("Vary", "Accept-Encoding")
+		if r.Method == http.MethodHead || !acceptsGzip(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		g := &gzipWriter{ResponseWriter: w}
+		defer g.finish()
+		next.ServeHTTP(g, r)
 	})
 }

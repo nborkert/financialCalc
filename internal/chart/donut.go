@@ -18,12 +18,16 @@ type Slice struct {
 // DonutChart describes a part-to-whole breakdown such as a 50/30/20 budget
 // or "where your paycheck goes". More than 8 slices fold into "Other".
 type DonutChart struct {
-	ID     string
-	Title  string
-	Desc   string
-	Width  int // viewBox width (default 400); height fits the legend
-	Slices []Slice
-	Format Format
+	ID    string
+	Title string
+	Desc  string
+	// Summary is the insight sentence; it leads the <desc>.
+	Summary string
+	Width   int // viewBox width (default 340)
+	// Responsive emits a phone and a desktop variant (see LineChart).
+	Responsive bool
+	Slices     []Slice
+	Format     Format
 	// CenterValue is the big text in the hole (default: the total, compact).
 	CenterValue string
 	// CenterLabel is the small text under it, e.g. "take-home / mo".
@@ -99,15 +103,21 @@ func pctLabel(v, total float64) string {
 
 // Donut renders a donut chart with a center label and a legend.
 func Donut(c DonutChart) template.HTML {
-	W, _ := dims(c.Width, 0, 400, 0)
+	if c.Responsive {
+		n, w := c, c
+		n.Responsive, w.Responsive = false, false
+		n.Width, w.Width = narrowW, wideW
+		return responsive(Donut(n), Donut(w))
+	}
+	W, _ := dims(c.Width, 0, defaultW, 0)
 	sl, total := c.slices()
 	rowH := 34.0
 	H := math.Max(200, 16+float64(len(sl))*rowH)
 	if total <= 0 {
-		return emptyState("donut", W, 200, c.ID, c.Title, c.Desc)
+		return emptyState("donut", W, 200, c.ID, c.Title, joinDesc(c.Summary, c.Desc, nil))
 	}
-	R := math.Min(88, H/2-8)
-	r := R - 28
+	R := math.Min(88, math.Min(H/2-8, W*0.21))
+	r := R - math.Min(28, R*0.34)
 	cx, cy := 8+R, H/2
 	pt := func(rad, a float64) string {
 		return f(cx+rad*math.Sin(a)) + " " + f(cy-rad*math.Cos(a))
@@ -181,6 +191,7 @@ func Donut(c DonutChart) template.HTML {
 		}
 		desc = "Donut chart, total " + formatFull(total, c.Format) + ". " + strings.Join(parts, "; ") + "."
 	}
+	desc = joinDesc(c.Summary, desc, nil)
 	return svgDoc("donut", W, H, c.ID, c.Title, desc, "", b.String())
 }
 

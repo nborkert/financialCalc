@@ -3,6 +3,7 @@ package chart
 import (
 	"html/template"
 	"math"
+	"sort"
 	"strings"
 )
 
@@ -16,11 +17,15 @@ type BarSeries struct {
 // BarChart describes grouped or stacked bars, e.g. interest paid under
 // avalanche vs snowball, or principal vs interest per strategy.
 type BarChart struct {
-	ID     string
-	Title  string
-	Desc   string // generated from the data if empty
-	Width  int    // viewBox width (default 400)
-	Height int    // vertical charts only (default 260); horizontal height fits rows
+	ID    string
+	Title string
+	Desc  string // generated from the data if empty
+	// Summary is the insight sentence; it leads the <desc>.
+	Summary string
+	Width   int // viewBox width (default 340)
+	Height  int // vertical charts only (default 260); horizontal height fits rows
+	// Responsive emits a phone and a desktop variant (see LineChart).
+	Responsive bool
 
 	Categories []string
 	Series     []BarSeries
@@ -34,6 +39,29 @@ type BarChart struct {
 	// (e.g. "−$3.1k" interest vs the minimum-payment plan).
 	Compare    bool
 	HideLegend bool
+	// RefLines draws labeled dashed reference lines on the value axis
+	// (e.g. "Budget $1,200").
+	RefLines []RefLine
+	// CatMarkers marks a position between categories, e.g. the break-even
+	// return between the "5%" and "7%" rows.
+	CatMarkers []CatMarker
+}
+
+// RefLine is a labeled reference value on a bar chart's value axis.
+type RefLine struct {
+	Value float64
+	Label string
+}
+
+// CatMarker marks a fractional position along the category axis: 0 is the
+// first category, 1 the second, 1.6 is 60% of the way from the second to
+// the third. Horizontal charts draw it as a labeled dashed rule in the gap
+// just before row ceil(At) (integer At: just before that row; At past the
+// last category: after the last row). Vertical charts draw a dashed
+// vertical line at the interpolated x.
+type CatMarker struct {
+	At    float64
+	Label string
 }
 
 type seg struct {
@@ -80,12 +108,20 @@ func totals(vals [][]float64, n int) []float64 {
 
 // Bar renders a bar chart.
 func Bar(c BarChart) template.HTML {
-	W, H := dims(c.Width, c.Height, 400, 260)
+	if c.Responsive {
+		n, w := c, c
+		n.Responsive, w.Responsive = false, false
+		n.Width, w.Width = narrowW, wideW
+		return responsive(Bar(n), Bar(w))
+	}
+	W, H := dims(c.Width, c.Height, defaultW, 260)
 	cats, vals, slots := c.clean()
 	ns := len(vals)
 	if len(cats) == 0 || ns == 0 {
-		return emptyState("bar", W, H, c.ID, c.Title, c.Desc)
+		return emptyState("bar", W, H, c.ID, c.Title, joinDesc(c.Summary, c.Desc, func() string { return "" }))
 	}
+	refs := c.refLines()
+	cms := c.catMarkers(len(cats))
 	tot := totals(vals, len(cats))
 
 	// Segments per category and the value domain.
@@ -127,7 +163,25 @@ func Bar(c BarChart) template.HTML {
 			}
 		}
 	}
+	for _, r := range refs {
+		lo, hi = math.Min(lo, r.Value), math.Max(hi, r.Value)
+	}
+	// Pick the densest tick set whose labels fit side by side (horizontal
+	// value axis) — narrow charts get fewer ticks rather than overlaps.
 	ticks := niceTicks(lo, hi, 5)
+	if c.Horizontal {
+		for nt := 5; nt >= 2; nt-- {
+			ticks = niceTicks(lo, hi, nt)
+			tf := tickFormatter(ticks, c.Format)
+			widest := 0.0
+			for _, t := range ticks {
+				widest = math.Max(widest, textW(tf(t), fsSmall))
+			}
+			if (W*0.72)/float64(len(ticks)-1) >= widest+10 {
+				break
+			}
+		}
+	}
 	vlo, vhi := ticks[0], ticks[len(ticks)-1]
 	tfmt := tickFormatter(ticks, c.Format)
 
@@ -144,25 +198,26 @@ func Bar(c BarChart) template.HTML {
 	if compare {
 		ref = tot[0]
 	}
+	deltas := make([]string, len(cats))
 	for i := range cats {
-		var d string
 		if compare && i > 0 {
 			diff := tot[i] - ref
-			d = formatCompact(diff, c.Format)
+			d := formatCompact(diff, c.Format)
 			if diff > 0 {
 				d = "+" + d
 			}
 			if diff == 0 {
 				d = "same"
 			}
+			deltas[i] = d
 		}
 		if c.Stacked || ns == 1 {
-			labels = append(labels, endLabel{cat: i, ser: -1, v: tot[i], text: formatCompact(tot[i], c.Format), delta: d})
+			labels = append(labels, endLabel{cat: i, ser: -1, v: tot[i], text: formatCompact(tot[i], c.Format), delta: deltas[i]})
 		} else {
 			for s := 0; s < ns; s++ {
 				lab := endLabel{cat: i, ser: s, v: vals[s][i], text: formatCompact(vals[s][i], c.Format)}
 				if s == ns-1 {
-					lab.delta = d
+					lab.delta = deltas[i]
 				}
 				labels = append(labels, lab)
 			}
@@ -170,11 +225,7 @@ func Bar(c BarChart) template.HTML {
 	}
 	labelW := 0.0
 	for _, l := range labels {
-		w := textW(l.text, fsSmall)
-		if l.delta != "" {
-			w += textW(l.delta, fsSmall) + 6
-		}
-		labelW = math.Max(labelW, w)
+		labelW = math.Max(labelW, textWB(l.text, fsSmall))
 	}
 
 	var b strings.Builder
@@ -182,6 +233,13 @@ func Bar(c BarChart) template.HTML {
 	if !c.HideLegend && ns > 1 {
 		for s := 0; s < ns; s++ {
 			items = append(items, legendItem{slot: slots[s], label: c.Series[s].Name})
+		}
+	}
+	if !c.Horizontal { // vertical charts name reference lines in the legend
+		for _, r := range refs {
+			if r.Label != "" {
+				items = append(items, legendItem{ref: true, label: truncate(r.Label, 24) + " " + formatCompact(r.Value, c.Format)})
+			}
 		}
 	}
 	legendH := legend(&b, items, 0, 4, W)
@@ -237,8 +295,16 @@ func Bar(c BarChart) template.HTML {
 		b.WriteString(`<path d="` + d + `" ` + fillAttr(sg.slot) + `>` + tooltip(sg.tooltip) + `</path>`)
 	}
 
+	const (
+		attrRef  = `stroke="currentColor" stroke-opacity="0.6" stroke-width="1.5" stroke-dasharray="6 4" class="fc-axis"`
+		attrZero = `stroke="currentColor" stroke-opacity="0.35" class="fc-axis"`
+	)
+
 	if c.Horizontal {
-		left := 4.0
+		// Layout: each row is a label lane (category name left, delta right)
+		// above its bars. Vertical rules (grid, zero, compare, reference)
+		// are drawn only across the bar bands, never through a lane.
+		left := 2.0
 		if vlo < 0 {
 			left = math.Max(left, labelW+8)
 		}
@@ -249,42 +315,71 @@ func Bar(c BarChart) template.HTML {
 			right = W - left - pw
 		}
 		vx := func(v float64) float64 { return left + (clean(v)-vlo)/(vhi-vlo)*pw }
-		rowLabel := 16.0
-		rowGap := 12.0
+		const rowLabel, rowGap, markGap = 19.0, 12.0, 22.0
 		top := legendH + 2
+		if len(refs) > 0 {
+			top += 16
+		}
+		// markers before each row (index n = after the last row)
+		before := make([][]CatMarker, len(cats)+1)
+		for _, m := range cms {
+			g := int(math.Ceil(m.At - 1e-9))
+			g = max(0, min(g, len(cats)))
+			before[g] = append(before[g], m)
+		}
 		y := top
 		bandY := make([]float64, len(cats))
+		type mline struct {
+			y     float64
+			label string
+		}
+		var mlines []mline
+		addMarks := func(g int) {
+			for _, m := range before[g] {
+				mlines = append(mlines, mline{y + 15, m.Label})
+				y += markGap
+			}
+		}
 		for i := range cats {
+			addMarks(i)
 			bandY[i] = y + rowLabel
 			y += rowLabel + groupT + rowGap
 		}
-		plotBottom := y - rowGap + 6
+		y -= rowGap
+		if len(before[len(cats)]) > 0 {
+			y += 6
+			addMarks(len(cats))
+		}
+		plotBottom := y + 6
 		H = plotBottom + 20
-		// grid
+		bands := func(x float64, attrs string) {
+			if x < left-0.5 || x > left+pw+0.5 {
+				return
+			}
+			for i := range cats {
+				b.WriteString(`<line x1="` + f(x) + `" y1="` + f(bandY[i]-1) + `" x2="` + f(x) + `" y2="` + f(bandY[i]+groupT+3) + `" ` + attrs + `/>`)
+			}
+		}
 		b.WriteString(`<g class="fc-grid" stroke="currentColor" stroke-opacity="0.12">`)
 		for _, t := range ticks {
-			if t == 0 {
-				continue
+			if t != 0 {
+				bands(vx(t), "")
 			}
-			b.WriteString(`<line x1="` + f(vx(t)) + `" y1="` + f(top) + `" x2="` + f(vx(t)) + `" y2="` + f(plotBottom) + `"/>`)
 		}
 		b.WriteString(`</g>`)
 		b.WriteString(`<g font-size="` + f(fsSmall) + `" ` + attrMuted + `>`)
 		for k, t := range ticks {
 			anchor := "middle"
-			if k == 0 && vx(t)-textW(tfmt(t), fsSmall)/2 < 0 {
+			tw := textW(tfmt(t), fsSmall)
+			if k == 0 && vx(t)-tw/2 < 0 {
 				anchor = "start"
+			} else if k == len(ticks)-1 && vx(t)+tw/2 > W {
+				anchor = "end"
 			}
 			text(&b, vx(t), plotBottom+15, anchor, "", tfmt(t))
 		}
 		b.WriteString(`</g>`)
-		if compare {
-			x := vx(ref)
-			b.WriteString(`<line x1="` + f(x) + `" y1="` + f(top) + `" x2="` + f(x) + `" y2="` + f(plotBottom) +
-				`" stroke="currentColor" stroke-opacity="0.6" stroke-width="1.5" stroke-dasharray="6 4" class="fc-axis"/>`)
-		}
-		for i, cat := range cats {
-			text(&b, left, bandY[i]-4, "", `font-weight="600"`, fitText(cat, fsBase, W-left-4))
+		for i := range cats {
 			for k, sg := range segs[i] {
 				o := bandY[i]
 				if !c.Stacked {
@@ -293,31 +388,87 @@ func Bar(c BarChart) template.HTML {
 				writeSeg(sg, vx(sg.v0), vx(sg.v1), o, true)
 			}
 		}
-		// zero axis on top of bars
-		b.WriteString(`<line class="fc-axis" x1="` + f(vx(0)) + `" y1="` + f(top) + `" x2="` + f(vx(0)) + `" y2="` + f(plotBottom) + `" stroke="currentColor" stroke-opacity="0.35"/>`)
+		bands(vx(0), attrZero)
+		var obstacles []float64
+		if compare {
+			bands(vx(ref), attrRef)
+			obstacles = append(obstacles, vx(ref))
+		}
+		for _, r := range refs {
+			x := vx(r.Value)
+			bands(x, attrRef)
+			obstacles = append(obstacles, x)
+			if r.Label != "" {
+				lab := fitText(r.Label, fsSmall, W*0.6)
+				tw := textWB(lab, fsSmall)
+				anchor, tx := "middle", x
+				if x-tw/2 < 0 {
+					anchor, tx = "start", math.Max(0, x-6)
+				} else if x+tw/2 > W {
+					anchor, tx = "end", math.Min(W, x+6)
+				}
+				text(&b, tx, legendH+14, anchor, `font-size="`+f(fsSmall)+`" font-weight="600"`, lab)
+				b.WriteString(`<line x1="` + f(x) + `" y1="` + f(legendH+17) + `" x2="` + f(x) + `" y2="` + f(top+rowLabel-3) + `" ` + attrRef + `/>`)
+			}
+		}
+		for _, m := range mlines {
+			b.WriteString(`<line x1="0" y1="` + f(m.y) + `" x2="` + f(W) + `" y2="` + f(m.y) + `" ` + attrRef + `/>`)
+			if m.label != "" {
+				text(&b, 0, m.y-4, "", `font-size="`+f(fsSmall)+`" font-weight="600" `+attrHalo, fitText(m.label, fsSmall, W*0.9))
+			}
+		}
+		// Label lanes: category on the left, delta (vs. the first row) on the right.
+		for i, cat := range cats {
+			ly := bandY[i] - 5
+			d := deltas[i]
+			if compare && i == 0 {
+				d = "baseline"
+			}
+			dw := 0.0
+			if d != "" {
+				dw = textW(d, fsSmall) + 10
+				text(&b, W, ly, "end", `font-size="`+f(fsSmall)+`" `+attrMuted, d)
+			}
+			text(&b, 0, ly, "", `font-weight="600"`, fitText(cat, fsBase*1.1, W-dw))
+		}
+		// Value labels at the bar ends, moved clear of any dashed rule.
 		for _, l := range labels {
 			o := bandY[l.cat]
 			if l.ser >= 0 && !c.Stacked {
 				o += float64(l.ser) * (thick + 2)
 			}
-			cy := o + thick/2 + 4
+			cy := o + thick/2 + 4.5
 			end := l.v
 			if c.Stacked {
 				end = maxAbsEnd(segs[l.cat], l.v)
 			}
-			x, anchor := vx(end)+5, "start"
-			if end < 0 {
-				x, anchor = vx(end)-5, "end"
+			tw := textWB(l.text, fsSmall)
+			neg := end < 0
+			x0 := vx(end) + 5 // label span [x0, x0+tw] for positive bars
+			if neg {
+				x0 = vx(end) - 5 - tw
 			}
-			s := l.text
-			text(&b, x, cy, anchor, `font-size="`+f(fsSmall)+`" font-weight="600" `+attrHalo, s)
-			if l.delta != "" {
-				dx := x + textW(s, fsSmall) + 6
-				if anchor == "end" {
-					dx = x - textW(s, fsSmall) - 6
+			hits := func(x0 float64) (float64, bool) {
+				for _, ox := range obstacles {
+					if ox > x0-3 && ox < x0+tw+3 {
+						return ox, true
+					}
 				}
-				text(&b, dx, cy, anchor, `font-size="`+f(fsSmall)+`" `+attrMuted, l.delta)
+				return 0, false
 			}
+			for tries := 0; tries < 4; tries++ {
+				ox, hit := hits(x0)
+				if !hit {
+					break
+				}
+				if neg {
+					x0 = ox - 5 - tw
+				} else {
+					x0 = ox + 5
+				}
+			}
+			x0 = math.Max(0, math.Min(x0, W-tw))
+			text(&b, x0, cy, "", `font-size="`+f(fsSmall)+`" font-weight="600" `+attrHalo, l.text)
 		}
 	} else {
 		left := 8.0
@@ -326,6 +477,9 @@ func Bar(c BarChart) template.HTML {
 		}
 		right := 8.0
 		top := legendH + 16
+		if len(cms) > 0 {
+			top += 6
+		}
 		bottom := 22.0
 		ph := H - top - bottom
 		if ph < 80 {
@@ -357,8 +511,26 @@ func Bar(c BarChart) template.HTML {
 		b.WriteString(`</g>`)
 		if compare {
 			y := vy(ref)
-			b.WriteString(`<line x1="` + f(left) + `" y1="` + f(y) + `" x2="` + f(left+pw) + `" y2="` + f(y) +
-				`" stroke="currentColor" stroke-opacity="0.6" stroke-width="1.5" stroke-dasharray="6 4" class="fc-axis"/>`)
+			b.WriteString(`<line x1="` + f(left) + `" y1="` + f(y) + `" x2="` + f(left+pw) + `" y2="` + f(y) + `" ` + attrRef + `/>`)
+		}
+		for _, r := range refs {
+			y := vy(r.Value)
+			b.WriteString(`<line x1="` + f(left) + `" y1="` + f(y) + `" x2="` + f(left+pw) + `" y2="` + f(y) + `" ` + attrRef + `/>`)
+		}
+		for _, m := range cms {
+			x := left + band*(m.At+0.5)
+			x = math.Max(left, math.Min(left+pw, x))
+			b.WriteString(`<line x1="` + f(x) + `" y1="` + f(top-4) + `" x2="` + f(x) + `" y2="` + f(top+ph) + `" ` + attrRef + `/>`)
+			if m.Label != "" {
+				lab := fitText(m.Label, fsSmall, W*0.6)
+				anchor := "middle"
+				if x-textWB(lab, fsSmall)/2 < 0 {
+					anchor = "start"
+				} else if x+textWB(lab, fsSmall)/2 > W {
+					anchor = "end"
+				}
+				text(&b, x, top-7, anchor, `font-size="`+f(fsSmall)+`" font-weight="600" `+attrHalo, lab)
+			}
 		}
 		for i, cat := range cats {
 			o0 := left + band*float64(i) + (band-groupT)/2
@@ -371,7 +543,7 @@ func Bar(c BarChart) template.HTML {
 			}
 			text(&b, left+band*(float64(i)+0.5), top+ph+15, "middle", `font-size="`+f(fsSmall)+`"`, fitText(cat, fsSmall, band-4))
 		}
-		b.WriteString(`<line class="fc-axis" x1="` + f(left) + `" y1="` + f(vy(0)) + `" x2="` + f(left+pw) + `" y2="` + f(vy(0)) + `" stroke="currentColor" stroke-opacity="0.35"/>`)
+		b.WriteString(`<line x1="` + f(left) + `" y1="` + f(vy(0)) + `" x2="` + f(left+pw) + `" y2="` + f(vy(0)) + `" ` + attrZero + `/>`)
 		for _, l := range labels {
 			o := left + band*float64(l.cat) + (band-groupT)/2
 			w := groupT
@@ -401,10 +573,7 @@ func Bar(c BarChart) template.HTML {
 		}
 	}
 
-	desc := c.Desc
-	if desc == "" {
-		desc = c.summary(cats, vals, tot)
-	}
+	desc := joinDesc(c.Summary, c.Desc, func() string { return c.summary(cats, vals, tot) })
 	return svgDoc("bar", W, H, c.ID, c.Title, desc, "", b.String())
 }
 
@@ -470,4 +639,29 @@ func (c BarChart) Table() Table {
 		t.Rows = append(t.Rows, row)
 	}
 	return t
+}
+
+func (c BarChart) refLines() []RefLine {
+	var out []RefLine
+	for i, r := range c.RefLines {
+		if i >= 8 {
+			break
+		}
+		out = append(out, RefLine{Value: clean(r.Value), Label: r.Label})
+	}
+	return out
+}
+
+func (c BarChart) catMarkers(n int) []CatMarker {
+	var out []CatMarker
+	for i, m := range c.CatMarkers {
+		if i >= 8 {
+			break
+		}
+		at := clean(m.At)
+		at = math.Max(-0.5, math.Min(at, float64(n)-0.5))
+		out = append(out, CatMarker{At: at, Label: m.Label})
+	}
+	sort.SliceStable(out, func(a, b int) bool { return out[a].At < out[b].At })
+	return out
 }

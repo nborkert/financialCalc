@@ -106,6 +106,25 @@ type Inputs struct {
 	set         map[string]bool // keys explicitly provided (and valid) in the request
 	debtsSet    bool
 	Adjustments []Adjustment
+	// Notes are informational field notes that are not adjustments (the
+	// input was kept as entered), e.g. the IRS 401(k) limit warning.
+	Notes map[string]string
+}
+
+// NoteFor returns the informational note for a field key, if any.
+func (in *Inputs) NoteFor(key string) string { return in.Notes[key] }
+
+// ParseQuery parses a raw query string. Malformed pairs (bad %-escapes,
+// for example) are skipped, and the user is told part of the link was
+// unreadable.
+func ParseQuery(raw string) (*Inputs, bool) {
+	q, err := url.ParseQuery(raw)
+	in, adjusted := ParseInputs(q)
+	if err != nil {
+		in.adjust("link", "Part of this link couldn't be read, so those values use their defaults.")
+		adjusted = true
+	}
+	return in, adjusted
 }
 
 // Adjustment is a user-visible note that an input was changed or ignored.
@@ -151,6 +170,7 @@ type numField struct {
 	Slider    bool
 	SliderMax float64
 	Glossary  string
+	Per       string // spoken unit suffix for aria-valuetext, e.g. " a month"
 	ptr       func(*Inputs) *float64
 }
 
@@ -172,32 +192,32 @@ var numFields = []numField{
 	{Key: "inf", Label: "Inflation", Help: "Used for the \"today's dollars\" view.", Unit: unitPercent, Min: finance.MinInflationPct, Max: finance.MaxInflationPct, Def: finance.DefaultInflationPct, Step: "0.5", Slider: true, SliderMax: 10, ptr: func(i *Inputs) *float64 { return &i.Inflation }},
 
 	// M2.
-	{Key: "x", Label: "Extra per month toward debt", Help: "On top of all your minimums.", Unit: unitMoney, Max: finance.MaxExtraPayment.Dollars(), Def: defaultExtra, Step: "25", Slider: true, SliderMax: 2000, ptr: func(i *Inputs) *float64 { return &i.Extra }},
+	{Key: "x", Label: "Extra per month toward debt", Help: "On top of all your minimums.", Unit: unitMoney, Max: finance.MaxExtraPayment.Dollars(), Def: defaultExtra, Step: "25", Slider: true, SliderMax: 2000, Per: " a month", ptr: func(i *Inputs) *float64 { return &i.Extra }},
 	{Key: "lump", Label: "One-time lump sum", Help: "A tax refund or bonus, for example.", Unit: unitMoney, Max: finance.MaxLumpSum.Dollars(), Def: 0, ptr: func(i *Inputs) *float64 { return &i.Lump }},
 	{Key: "lm", Label: "Lump sum in month", Help: "1 = next month.", Unit: unitInt, Min: 1, Max: finance.MaxMonths, Def: 1, ptr: func(i *Inputs) *float64 { return &i.LumpMonth }},
 
 	// M3.
-	{Key: "yrs", Label: "Years to grow", Unit: unitInt, Min: finance.MinYears, Max: finance.MaxYears, Def: 40, Step: "1", Slider: true, SliderMax: 50, ptr: func(i *Inputs) *float64 { return &i.Years }},
+	{Key: "yrs", Label: "Years to grow", Unit: unitInt, Min: finance.MinYears, Max: finance.MaxYears, Def: 40, Step: "1", Slider: true, SliderMax: 50, Per: " years", ptr: func(i *Inputs) *float64 { return &i.Years }},
 	{Key: "sg", Label: "Yearly raise", Help: "Salary steps up every 12 months.", Unit: unitPercent, Max: finance.MaxSalaryGrowthPct, Def: 0, Step: "0.5", Slider: true, SliderMax: 10, ptr: func(i *Inputs) *float64 { return &i.SalaryGrowth }},
 
 	// M4.
-	{Key: "px", Label: "Extra per month", Help: "The amount you'd either prepay or invest.", Unit: unitMoney, Max: finance.MaxPayVsInvestExtra.Dollars(), Def: defaultMExtra4, Step: "25", Slider: true, SliderMax: 2000, ptr: func(i *Inputs) *float64 { return &i.Extra4 }},
-	{Key: "hz", Label: "Compare over (months)", Unit: unitInt, Min: finance.MinHorizonMonths, Max: finance.MaxMonths, Def: 120, Step: "12", Slider: true, SliderMax: 600, ptr: func(i *Inputs) *float64 { return &i.HorizonMonth }},
+	{Key: "px", Label: "Extra per month", Help: "The amount you'd either prepay or invest.", Unit: unitMoney, Max: finance.MaxPayVsInvestExtra.Dollars(), Def: defaultMExtra4, Step: "25", Slider: true, SliderMax: 2000, Per: " a month", ptr: func(i *Inputs) *float64 { return &i.Extra4 }},
+	{Key: "hz", Label: "Compare over (months)", Unit: unitInt, Min: finance.MinHorizonMonths, Max: finance.MaxMonths, Def: 120, Step: "12", Slider: true, SliderMax: 600, Per: " months", ptr: func(i *Inputs) *float64 { return &i.HorizonMonth }},
 
 	// M5.
-	{Key: "mi", Label: "Monthly investment", Unit: unitMoney, Max: finance.MaxMonthlyInvestment.Dollars(), Def: 300, Step: "25", Slider: true, SliderMax: 2000, ptr: func(i *Inputs) *float64 { return &i.MonthlyInvest }},
-	{Key: "age", Label: "Your age now", Unit: unitInt, Min: finance.MinCurrentAge, Max: finance.MaxCurrentAge, Def: 25, Step: "1", Slider: true, SliderMax: 70, ptr: func(i *Inputs) *float64 { return &i.Age }},
-	{Key: "tage", Label: "Age you'll stop", Unit: unitInt, Min: 19, Max: finance.MaxTargetAge, Def: 65, Step: "1", Slider: true, SliderMax: 80, ptr: func(i *Inputs) *float64 { return &i.TargetAge }},
-	{Key: "dly", Label: "Years you wait", Unit: unitInt, Max: finance.MaxDelayYears, Def: 5, Step: "1", Slider: true, SliderMax: 30, ptr: func(i *Inputs) *float64 { return &i.Delay }},
+	{Key: "mi", Label: "Monthly investment", Unit: unitMoney, Max: finance.MaxMonthlyInvestment.Dollars(), Def: 300, Step: "25", Slider: true, SliderMax: 2000, Per: " a month", ptr: func(i *Inputs) *float64 { return &i.MonthlyInvest }},
+	{Key: "age", Label: "Your age now", Unit: unitInt, Min: finance.MinCurrentAge, Max: finance.MaxCurrentAge, Def: 25, Step: "1", Slider: true, SliderMax: 70, Per: " years old", ptr: func(i *Inputs) *float64 { return &i.Age }},
+	{Key: "tage", Label: "Age you'll stop", Unit: unitInt, Min: 19, Max: finance.MaxTargetAge, Def: 65, Step: "1", Slider: true, SliderMax: 80, Per: " years old", ptr: func(i *Inputs) *float64 { return &i.TargetAge }},
+	{Key: "dly", Label: "Years you wait", Unit: unitInt, Max: finance.MaxDelayYears, Def: 5, Step: "1", Slider: true, SliderMax: 30, Per: " years", ptr: func(i *Inputs) *float64 { return &i.Delay }},
 
 	// M6.
-	{Key: "em", Label: "Target (months of essentials)", Unit: unitInt, Min: finance.MinEmergencyMonths, Max: finance.MaxEmergencyMonths, Def: 3, Step: "1", Slider: true, SliderMax: 12, ptr: func(i *Inputs) *float64 { return &i.EFMonths }},
-	{Key: "sv", Label: "Saving per month", Unit: unitMoney, Max: finance.MaxMonthlySaving.Dollars(), Def: 250, Step: "25", Slider: true, SliderMax: 2000, ptr: func(i *Inputs) *float64 { return &i.MonthlySave }},
+	{Key: "em", Label: "Target (months of essentials)", Unit: unitInt, Min: finance.MinEmergencyMonths, Max: finance.MaxEmergencyMonths, Def: 3, Step: "1", Slider: true, SliderMax: 12, Per: " months", ptr: func(i *Inputs) *float64 { return &i.EFMonths }},
+	{Key: "sv", Label: "Saving per month", Unit: unitMoney, Max: finance.MaxMonthlySaving.Dollars(), Def: 250, Step: "25", Slider: true, SliderMax: 2000, Per: " a month", ptr: func(i *Inputs) *float64 { return &i.MonthlySave }},
 	{Key: "apy", Label: "Savings APY", Help: "High-yield savings accounts may pay more than a regular account.", Unit: unitPercent, Max: finance.MaxSavingsAPYPct, Def: 0, Step: "0.25", Slider: true, SliderMax: 10, Glossary: "apy", ptr: func(i *Inputs) *float64 { return &i.APY }},
 
 	// M7.
 	{Key: "agi", Label: "Approximate AGI", Help: "Adjusted gross income. Leave blank to use your salary.", Unit: unitMoney, Max: finance.MaxAGI.Dollars(), Def: 0, Glossary: "agi", ptr: func(i *Inputs) *float64 { return &i.AGI }},
-	{Key: "dep", Label: "Dependents", Unit: unitInt, Max: finance.MaxDependents, Def: 0, Step: "1", Slider: true, SliderMax: 10, ptr: func(i *Inputs) *float64 { return &i.Dependents }},
+	{Key: "dep", Label: "Dependents", Help: "RAP lowers your payment for each dependent.", Unit: unitInt, Max: finance.MaxDependents, Def: 0, Step: "1", Slider: true, SliderMax: 10, Per: " dependents", ptr: func(i *Inputs) *float64 { return &i.Dependents }},
 	{Key: "ig", Label: "Yearly income growth", Unit: unitPercent, Max: finance.MaxIncomeGrowthPct, Def: finance.DefaultIncomeGrowthPct, Step: "0.5", Slider: true, SliderMax: 10, ptr: func(i *Inputs) *float64 { return &i.IncomeGrowth }},
 }
 
@@ -229,7 +249,7 @@ func DefaultInputs() *Inputs {
 // default and out-of-range values are clamped; each change is recorded in
 // Adjustments. The returned bool reports whether any adjustment was made.
 func ParseInputs(q url.Values) (*Inputs, bool) {
-	in := &Inputs{set: map[string]bool{}}
+	in := &Inputs{set: map[string]bool{}, Notes: map[string]string{}}
 	for i := range numFields {
 		f := &numFields[i]
 		p := f.ptr(in)
@@ -315,8 +335,8 @@ func ParseInputs(q url.Values) (*Inputs, bool) {
 			in.Extra4 = 0
 		}
 	}
-	if in.set["k"] && in.Salary*in.Contrib/100 > IRS401kLimit {
-		in.adjust("k", "At %s of pay you'd contribute %s a year, above the 2026 IRS limit of %s for employee 401(k) deferrals.",
+	if in.Salary*in.Contrib/100 > IRS401kLimit {
+		in.Notes["k"] = fmt.Sprintf("At %s of pay you'd contribute %s a year, above the 2026 IRS limit of %s for employee 401(k) deferrals.",
 			fmtPct(in.Contrib), fmtMoney(in.Salary*in.Contrib/100), fmtMoney(IRS401kLimit))
 	}
 	return in, len(in.Adjustments) > 0
@@ -419,9 +439,8 @@ func parseDebts(in *Inputs, q url.Values) {
 		in.Debts = append(in.Debts, d)
 	}
 	// Keys beyond the limit are ignored, but say so.
-	for n := MaxDebts + 1; n <= MaxDebts+4; n++ {
-		p := "d" + strconv.Itoa(n)
-		if q.Has(p) || q.Has(p+"b") {
+	for k := range q {
+		if n, ok := debtKeyIndex(k); ok && n > MaxDebts {
 			in.adjust("debts", "You can enter up to %d debts; extra rows were ignored.", MaxDebts)
 			break
 		}
@@ -437,6 +456,19 @@ func fmtYears(n int) string {
 		return "1 year"
 	}
 	return strconv.Itoa(n) + " years"
+}
+
+// debtKeyIndex reports the row number of a debt key such as d12 or d12b.
+func debtKeyIndex(k string) (int, bool) {
+	if len(k) < 2 || k[0] != 'd' {
+		return 0, false
+	}
+	k = strings.TrimRight(k[1:], "tlbrm")
+	if k == "" || len(k) > 4 {
+		return 0, false
+	}
+	n, err := strconv.Atoi(k)
+	return n, err == nil
 }
 
 func (in *Inputs) debtNum(key, what, raw string, lo, hi float64, name string) float64 {
@@ -516,7 +548,7 @@ func cleanLabel(s string) string {
 	}, s)
 	s = strings.Join(strings.Fields(s), " ")
 	if utf8.RuneCountInString(s) > maxLabelRunes {
-		s = string([]rune(s)[:maxLabelRunes])
+		s = strings.TrimSpace(string([]rune(s)[:maxLabelRunes]))
 	}
 	return s
 }

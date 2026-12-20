@@ -43,11 +43,7 @@ func buildMatch(s *Server, in *Inputs) *Results {
 	if r.FullMatch && r.Now.Available > 0 {
 		res.Notices = append(res.Notices, Notice{Tone: "good", Text: "You're getting the full match."})
 	}
-	if r.Over401kLimit {
-		res.Notices = append(res.Notices, Notice{Tone: "warn",
-			Text: "Your contribution of " + fmtMoney(dollars(r.Now.Employee)) + " a year is above the 2026 IRS limit of " + fmtMoney(dollars(r.Limit401k)) + " for employee 401(k) deferrals."})
-	}
-	res.Notices = append(res.Notices, Notice{Tone: "info", Text: "Vesting: some employers make you stay a while before the match is fully yours. Check your plan's vesting schedule."})
+	res.Notices = append(res.Notices, Notice{Tone: "info", Text: "Vesting: some employers make you stay a while before the match is fully yours. Check your plan's vesting schedule.", Glossary: "vesting", Term: "vesting"})
 
 	res.Figures = append(res.Figures, matchBarsFigure(r))
 	if !r.FullMatch && r.TotalMissed > 0 {
@@ -91,6 +87,7 @@ func matchBarsFigure(r finance.MatchResult) Figure {
 	default:
 		ins = Insight{Pre: "You're right at the cap: every dollar you can get matched, ", Strong: "you're getting", Post: "."}
 	}
+	c.Summary, c.Responsive = ins.Text(), true
 	return fig("fig-match-bars", "You vs. your employer", ins, chart.Bar(c), c.Table())
 }
 
@@ -111,10 +108,11 @@ func missedGrowthFigure(s *Server, in *Inputs, r finance.MatchResult) Figure {
 	y, _ := startOfMonth(s.now())
 	months := r.Input.Years * 12
 	c := chart.LineChart{ID: "missed-growth", Title: "The missed match, invested" + dollarsSuffix(in.Real), StartYear: y, Stacked: true,
-		Series: []chart.Series{{Name: "Missed match", Points: contrib, Color: 1}, {Name: "Growth it would have earned", Points: growth, Color: 3}}}
+		Series: []chart.Series{{Name: "Missed match", Points: contrib, Color: 1}, {Name: "Growth it would have earned", Points: growth, Color: 3}}, EndLabelTotal: true}
 	fv := money(r.FutureValueMissed, in.Real, in.Inflation, months)
 	ins := Insight{Pre: fmtMoney(dollars(r.MissedMonthly)) + " a month now becomes ", Strong: fmtMoney(fv),
 		Post: " after " + plural(r.Input.Years, "year", "years") + ". You'd have put in " + fmtMoney(money(r.TotalMissed, false, 0, 0)) + "; growth does the rest."}
+	c.Summary, c.Responsive = ins.Text(), true
 	return fig("fig-missed", "What the missed match could grow to", ins, chart.Line(c), c.Table())
 }
 
@@ -131,5 +129,6 @@ func matchCurveFigure(r finance.MatchResult) Figure {
 	if r.MarkerOnFlat {
 		ins.Post = ". You're on the flat part, so you're getting it all."
 	}
+	c.Summary, c.Responsive = ins.Text(), true
 	return fig("fig-curve", "Match curve", ins, chart.Line(c), c.Table())
 }

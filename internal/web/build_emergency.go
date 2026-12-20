@@ -84,7 +84,7 @@ func efProgressFigure(s *Server, r finance.EmergencyResult) Figure {
 			{Name: "Target (" + fmtMoney(dollars(r.Target)) + ")", Points: flat(dollars(r.Target)), Color: 1, Dashed: true},
 		}}
 	for _, g := range r.Guides {
-		if g.Months == r.Input.TargetMonths || g.Amount > r.Target {
+		if g.Months == r.Input.TargetMonths {
 			continue
 		}
 		c.Series = append(c.Series, chart.Series{Name: plural(g.Months, "month", "months") + " of essentials", Points: flat(dollars(g.Amount)), Color: 4, Dashed: true})
@@ -102,6 +102,7 @@ func efProgressFigure(s *Server, r finance.EmergencyResult) Figure {
 	default:
 		ins = Insight{Pre: "At this rate the line ", Strong: "never reaches the target", Post: "."}
 	}
+	c.Summary, c.Responsive = ins.Text(), true
 	return fig("fig-ef-progress", "Progress over time", ins, chart.Line(c), c.Table())
 }
 
@@ -115,6 +116,7 @@ func efGaugeFigure(r finance.EmergencyResult) Figure {
 	}
 	c.Note = months1(r.CoverageMonths) + " of " + plural(r.Input.TargetMonths, "month", "months") + " of essentials covered"
 	ins := Insight{Pre: "Today your savings would cover ", Strong: months1(r.CoverageMonths) + " months", Post: " of essentials."}
+	c.Summary, c.Responsive = ins.Text(), true
 	return fig("fig-ef-gauge", "Your cushion today", ins, chart.Progress(c), c.Table())
 }
 
@@ -143,6 +145,7 @@ func efComparisonFigure(r finance.EmergencyResult) Figure {
 		ins = Insight{Pre: "Going from " + fmtMoney(dollars(a.MonthlySaving)) + " to " + fmtMoney(dollars(b.MonthlySaving)) + " a month cuts the wait from ",
 			Strong: plural(a.Months, "month", "months") + " to " + plural(b.Months, "month", "months"), Post: "."}
 	}
+	c.Summary, c.Responsive = ins.Text(), true
 	f := fig("fig-ef-compare", "Saving-rate comparison", ins, chart.Bar(c), c.Table())
 	if r.AlreadyReached {
 		f.Note = "You've already reached the target, so every rate shows 0 months."

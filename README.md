@@ -22,8 +22,10 @@ educational tool, not financial advice.
 
 **Private by design:** no accounts, no cookies, no analytics, no database.
 Your numbers live only in the page's URL, so a scenario is shareable by link;
-the server never stores or logs them (request logs record path, status and
-latency only).
+the server never stores or logs them (the app's logs record path, status and
+latency only; in production, `deploy/deploy.sh` also enforces a Cloud Logging
+exclusion for Cloud Run's platform request log, which would otherwise keep
+full URLs).
 
 ## Run locally
 
@@ -44,7 +46,7 @@ updates results as you type and keeps the URL in sync.
 ```sh
 make test      # go test ./...
 make vet       # go vet ./...
-make check     # gofmt check + vet + test
+make check     # gofmt check + vet + test + govulncheck (fetched with go run; needs network)
 go test -bench . ./internal/web/   # page render benchmarks (about 1–2 ms a page)
 ```
 
@@ -57,14 +59,22 @@ chart tests (`internal/chart`), hostile query strings, security headers, the
 
 Google Cloud Run, scaled to zero, about $0/month at early traffic. See
 [deploy/README.md](deploy/README.md) for one-time GCP setup (APIs, Artifact
-Registry with a cleanup policy, a no-roles runtime service account, a budget
-alert), then:
+Registry with a cleanup policy, a no-roles runtime service account, the
+required request-log exclusion, and a budget with a kill-switch action),
+then:
 
 ```sh
 PROJECT_ID=my-project RUNTIME_SA=fpp-runtime@my-project.iam.gserviceaccount.com deploy/deploy.sh
 ```
 
 To build and run the container locally: `make docker-run`.
+
+Cost note: `--max-instances=3` caps instance cost only. It does not cap
+per-request fees or internet egress, so a flood of requests can still cost
+money. Responses are gzipped (about 8× smaller), and the budget alert drives
+`deploy/kill-switch.sh`, which takes the service off the public internet.
+For hard rate limits, put it behind a load balancer with Cloud Armor (see
+deploy/README.md, step 6).
 
 ## Project structure
 
@@ -100,8 +110,9 @@ know about each other or about HTTP.
 Security: strict CSP (`default-src 'self'`, no inline script or style), HSTS,
 `nosniff`, `Referrer-Policy: no-referrer`, `frame-ancestors 'none'`,
 Permissions-Policy, GET-only calculators, a 2 KB query limit, a 1 KB body
-cap, header/read/write/idle timeouts and panic recovery that never echoes
-input.
+cap, header/read/write/idle timeouts, gzip for text responses of 1 KB or
+more, and panic recovery that never echoes input. Container images are
+pinned by digest.
 
 ## How this was built: a team of agents
 

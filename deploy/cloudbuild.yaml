@@ -13,8 +13,26 @@ options:
   machineType: E2_MEDIUM
 
 steps:
+  # Fail fast if required substitutions are missing (SEC-L1): without a
+  # runtime service account Cloud Run would fall back to the default
+  # compute account, which has Editor on the project.
+  - id: preflight
+    name: gcr.io/cloud-builders/docker@sha256:437b6f5371dbf48293e0c5188fb2fe2a3ac2413359b643dcff6d24c099dc7dc6
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -eu
+        sa='${_RUNTIME_SA}'
+        if [ -z "$$sa" ]; then echo "ERROR: set _RUNTIME_SA to the dedicated runtime service account email" >&2; exit 1; fi
+        case "$$sa" in
+          *-compute@developer.gserviceaccount.com) echo "ERROR: _RUNTIME_SA must not be the default compute service account" >&2; exit 1 ;;
+          *@*.iam.gserviceaccount.com) ;;
+          *) echo "ERROR: _RUNTIME_SA does not look like a service account email: $$sa" >&2; exit 1 ;;
+        esac
+
   - id: build
-    name: gcr.io/cloud-builders/docker
+    name: gcr.io/cloud-builders/docker@sha256:437b6f5371dbf48293e0c5188fb2fe2a3ac2413359b643dcff6d24c099dc7dc6
     args:
       - build
       - -f
@@ -24,11 +42,11 @@ steps:
       - .
 
   - id: push
-    name: gcr.io/cloud-builders/docker
+    name: gcr.io/cloud-builders/docker@sha256:437b6f5371dbf48293e0c5188fb2fe2a3ac2413359b643dcff6d24c099dc7dc6
     args: [push, "${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_SERVICE}:${BUILD_ID}"]
 
   - id: deploy
-    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim@sha256:9f833c654f40c95b20cd1ed693e9941d5e314ce615bceb680c41485a02ec4553
     entrypoint: gcloud
     args:
       - run
