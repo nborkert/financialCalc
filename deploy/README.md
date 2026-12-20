@@ -12,10 +12,12 @@ early-launch traffic it costs about **$0/month**.
 | `--min-instances` | 0 | scale to zero, pay nothing when idle |
 | `--max-instances` | 3 | caps instance (CPU and memory) cost; does **not** cap request fees or egress, see below |
 | `--cpu` / `--memory` | 1 / 256Mi | smallest practical size; renders are a few ms |
+| `--execution-environment` | gen1 | gen2 requires at least 512Mi; gen1 starts faster and the app needs none of gen2's extras |
 | `--concurrency` | 80 | one instance serves many requests |
 | `--cpu-throttling` | on | CPU billed only while handling requests |
 | `--allow-unauthenticated` | yes | it's a public website |
 | Service account | dedicated, no roles | the app calls no Google APIs |
+| Build account | dedicated `fpp-build`, deploy roles only | doesn't depend on (or widen) the project's default accounts |
 
 ## One-time project setup
 
@@ -49,19 +51,33 @@ gcloud artifacts repositories set-cleanup-policies web --location="$REGION" \
 gcloud iam service-accounts create fpp-runtime --display-name="First Paycheck runtime (no roles)"
 export RUNTIME_SA="fpp-runtime@${PROJECT_ID}.iam.gserviceaccount.com"
 
-# 4. Let Cloud Build deploy to Cloud Run and act as the runtime account.
-PROJECT_NUMBER="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
-BUILD_SA="${PROJECT_NUMBER}@cloudbuild.gserviceaccount.com"
-gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:${BUILD_SA}" --role=roles/run.admin
-gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:${BUILD_SA}" --role=roles/artifactregistry.writer
+# 4. Dedicated build service account: Cloud Build runs as this, deploys to
+#    Cloud Run, and acts as the runtime account. Nothing else.
+gcloud iam service-accounts create fpp-build --display-name="First Paycheck Cloud Build"
+export BUILD_SA="fpp-build@${PROJECT_ID}.iam.gserviceaccount.com"
+for role in roles/run.admin roles/artifactregistry.writer roles/logging.logWriter roles/storage.objectViewer; do
+  gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:${BUILD_SA}" \
+    --role="$role" --condition=None
+done
 gcloud iam service-accounts add-iam-policy-binding "$RUNTIME_SA" \
   --member="serviceAccount:${BUILD_SA}" --role=roles/iam.serviceAccountUser
 ```
 
-> Newer projects may use the Compute Engine default service account for Cloud
-> Build instead of `@cloudbuild.gserviceaccount.com`. Check
-> **Cloud Build → Settings** and grant the same three roles to whichever
-> account it shows, or pass `--service-account` to `gcloud builds submit`.
+Why a dedicated build account: if you don't name one, Cloud Build uses the
+project's default build account. On newer projects that's the Compute Engine
+default account (`PROJECT_NUMBER-compute@developer.gserviceaccount.com`),
+which doesn't exist until the Compute Engine API is enabled. Without it,
+`gcloud builds submit` fails with `NOT_FOUND: Unknown service account`. The
+default account is also shared by the whole project and is sometimes an
+Editor. The roles above are all the build needs: `logWriter` for build logs
+(`cloudbuild.yaml` sets `logging: CLOUD_LOGGING_ONLY`, which a user-specified
+build account requires) and `objectViewer` to read the uploaded source.
+
+> **Using the default build account instead:** leave `BUILD_SA` unset when
+> you deploy. Run `gcloud builds get-default-service-account` to see which
+> account it is, make sure it appears in `gcloud iam service-accounts list`
+> (for the compute account, enable `compute.googleapis.com` first), and grant
+> it the same five roles.
 
 ### 5. Request-log exclusion (required, before any public traffic)
 
@@ -124,11 +140,18 @@ and drops `--max-instances` to 1. `deploy/kill-switch.sh restore` undoes it.
 From the repo root:
 
 ```sh
-PROJECT_ID=my-project RUNTIME_SA=fpp-runtime@my-project.iam.gserviceaccount.com deploy/deploy.sh
+PROJECT_ID=my-project \
+  RUNTIME_SA=fpp-runtime@my-project.iam.gserviceaccount.com \
+  BUILD_SA=fpp-build@my-project.iam.gserviceaccount.com \
+  deploy/deploy.sh
 ```
 
+`my-project` is a placeholder: use your own project ID (`gcloud projects
+list`, PROJECT_ID column). `BUILD_SA` is optional; without it Cloud Build uses
+the project's default build account (see step 4).
+
 The script validates its inputs, makes sure the request-log exclusion
-exists (step 5), then runs `deploy/cloudbuild.yaml`: a preflight that fails
+exists (step 5), then runs `deploy/cloudbuild.yaml` as `BUILD_SA` if set: a preflight that fails
 if `_RUNTIME_SA` is empty or is the default compute account, build (the
 Dockerfile also runs `go vet` and `go test`), push to Artifact Registry,
 `gcloud run deploy`. It prints the service URL and checks `/health`. (Cloud

@@ -64,7 +64,8 @@ required request-log exclusion, and a budget with a kill-switch action),
 then:
 
 ```sh
-PROJECT_ID=my-project RUNTIME_SA=fpp-runtime@my-project.iam.gserviceaccount.com deploy/deploy.sh
+PROJECT_ID=my-project RUNTIME_SA=fpp-runtime@my-project.iam.gserviceaccount.com \
+  BUILD_SA=fpp-build@my-project.iam.gserviceaccount.com deploy/deploy.sh
 ```
 
 To build and run the container locally: `make docker-run`.
