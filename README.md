@@ -81,11 +81,13 @@ deploy/README.md, step 6).
 
 ```
 cmd/server/          main.go: PORT config, server timeouts, graceful shutdown, JSON logs
+cmd/killswitch/      private service that removes public access when the budget is spent
 internal/finance/    calculation engine (integer cents, month-by-month); no I/O
 internal/chart/      accessible SVG charts (line/area, bar, waterfall, progress, timeline, donut)
 internal/web/        routing, security middleware, URL parsing and clamping,
                      per-module view builders (build_*.go), templates/, static/
-deploy/              Dockerfile (distroless, non-root), cloudbuild.yaml, deploy.sh, README
+deploy/              Dockerfile (distroless, non-root), cloudbuild.yaml, deploy.sh,
+                     kill switch (kill-switch.sh, deploy-killswitch.sh), README
 docs/                PRD.md, ARCHITECTURE.md, test and security reports
 .claude/agents/      the agent roles that built this
 ```

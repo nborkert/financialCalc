@@ -123,17 +123,92 @@ and drops `--max-instances` to 1. `deploy/kill-switch.sh restore` undoes it.
 
 - **Manual (minimum):** when the 90% email arrives, run
   `PROJECT_ID=... deploy/kill-switch.sh`.
-- **Automatic:** subscribe a small Cloud Run function or Cloud Build
-  trigger to `fpp-budget` that runs the same two `gcloud` commands when
-  `costAmount >= budgetAmount` in the message. Give its service account
-  `roles/run.admin` on this service only. Budget data lags actual usage
-  by hours, so this is a backstop, not a real-time limit.
+- **Automatic:** set up step 7 below.
 - **Rate limiting (optional, stronger):** put the service behind an
   external HTTPS load balancer with a Cloud Armor rate-limit rule (for
   example, 300 requests a minute per IP, then ban for 10 minutes) and
   deploy with `--ingress=internal-and-cloud-load-balancing`. The load
   balancer costs about $18 a month, so it's worth it only once there is
   real traffic.
+
+### 7. Automatic kill switch (recommended)
+
+`cmd/killswitch` is a small private Cloud Run service. The budget publishes
+a notification to `fpp-budget` several times a day. A Pub/Sub push
+subscription delivers each one to the kill switch. When `costAmount` reaches
+`budgetAmount`, it removes `allUsers` from the site's `roles/run.invoker`
+binding: the same thing `deploy/kill-switch.sh` does, minus the
+max-instances change, which doesn't matter once requests are rejected.
+
+Accounts and what each may do:
+
+| Account | Permissions | On |
+|---|---|---|
+| `fpp-killswitch` (runs the kill switch) | custom role `fppKillSwitch`: `run.services.getIamPolicy`, `run.services.setIamPolicy` only | the `first-paycheck` service only |
+| `fpp-budget-push` (signs Pub/Sub's requests) | `roles/run.invoker` | the `fpp-killswitch` service only |
+| `fpp-build` | `iam.serviceAccountUser` | the `fpp-killswitch` account only |
+
+Nobody else can call the kill switch: it is deployed with
+`--no-allow-unauthenticated`. It can never make the site public again.
+
+One-time setup (after steps 1–6 and a first deploy of the site):
+
+```sh
+export PROJECT_ID=my-project
+export REGION=us-central1
+export BUILD_SA="fpp-build@${PROJECT_ID}.iam.gserviceaccount.com"
+export KILLSWITCH_SA="fpp-killswitch@${PROJECT_ID}.iam.gserviceaccount.com"
+export PUSH_SA="fpp-budget-push@${PROJECT_ID}.iam.gserviceaccount.com"
+PROJECT_NUMBER="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
+
+gcloud iam service-accounts create fpp-killswitch --display-name="First Paycheck kill switch"
+gcloud iam service-accounts create fpp-budget-push --display-name="First Paycheck budget push"
+gcloud iam roles create fppKillSwitch --project="$PROJECT_ID" --title="First Paycheck kill switch" \
+  --permissions=run.services.getIamPolicy,run.services.setIamPolicy --stage=GA
+sleep 20
+
+gcloud run services add-iam-policy-binding first-paycheck --region="$REGION" \
+  --member="serviceAccount:${KILLSWITCH_SA}" --role="projects/${PROJECT_ID}/roles/fppKillSwitch"
+gcloud iam service-accounts add-iam-policy-binding "$KILLSWITCH_SA" \
+  --member="serviceAccount:${BUILD_SA}" --role=roles/iam.serviceAccountUser
+gcloud iam service-accounts add-iam-policy-binding "$PUSH_SA" \
+  --member="serviceAccount:service-${PROJECT_NUMBER}@gcp-sa-pubsub.iam.gserviceaccount.com" \
+  --role=roles/iam.serviceAccountTokenCreator
+```
+
+The last binding lets Pub/Sub sign push requests as `fpp-budget-push`. Only
+projects created before April 2021 need it, but it's harmless on newer ones.
+
+Then deploy it. Run this again after any change to `cmd/killswitch`:
+
+```sh
+PROJECT_ID=my-project BUILD_SA=fpp-build@my-project.iam.gserviceaccount.com deploy/deploy-killswitch.sh
+```
+
+The script builds and deploys `fpp-killswitch` with Cloud Build, gives
+`fpp-budget-push` permission to call it, and creates or updates the
+`fpp-budget-killswitch` push subscription on `fpp-budget`.
+
+**Check it.** The budget's next notification, within a few hours, logs
+`under budget; no action`:
+
+```sh
+gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="fpp-killswitch"' \
+  --limit=10 --format='value(timestamp,jsonPayload.message,jsonPayload.cost,jsonPayload.budgetAmount)'
+```
+
+**Things to know**
+
+- **Budget data lags actual usage by hours.** This is a backstop, not a
+  real-time limit.
+- **Turning the site back on:** `deploy/kill-switch.sh restore`. In the same
+  month the budget is still spent, so the next notification takes the site
+  down again. Raise the budget first:
+  `gcloud billing budgets update BUDGET_ID --billing-account=... --budget-amount=10USD`.
+- **Redeploying the site with `deploy.sh` turns public access back on**
+  (`--allow-unauthenticated`), the same as `restore`.
+- **Other budgets on the topic:** the kill switch acts on any budget that
+  publishes to `fpp-budget`. Point only this project's budget at it.
 
 ## Deploy
 

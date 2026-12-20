@@ -1,0 +1,75 @@
+# Cloud Build: build the budget kill switch (cmd/killswitch), push it, and
+# deploy it as a PRIVATE Cloud Run service. Run via deploy/deploy-killswitch.sh,
+# which also wires the budget's Pub/Sub topic to it. See deploy/README.md, step 7.
+substitutions:
+  _REGION: us-central1
+  _REPO: web
+  _NAME: fpp-killswitch
+  _TARGET_SERVICE: first-paycheck
+  _KILLSWITCH_SA: ""   # required: fpp-killswitch@PROJECT_ID.iam.gserviceaccount.com
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+  machineType: E2_MEDIUM
+
+steps:
+  - id: preflight
+    name: gcr.io/cloud-builders/docker@sha256:437b6f5371dbf48293e0c5188fb2fe2a3ac2413359b643dcff6d24c099dc7dc6
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -eu
+        sa='${_KILLSWITCH_SA}'
+        case "$$sa" in
+          "") echo "ERROR: set _KILLSWITCH_SA" >&2; exit 1 ;;
+          *-compute@developer.gserviceaccount.com) echo "ERROR: _KILLSWITCH_SA must not be the default compute account" >&2; exit 1 ;;
+          *@*.iam.gserviceaccount.com) ;;
+          *) echo "ERROR: _KILLSWITCH_SA does not look like a service account email: $$sa" >&2; exit 1 ;;
+        esac
+
+  - id: build
+    name: gcr.io/cloud-builders/docker@sha256:437b6f5371dbf48293e0c5188fb2fe2a3ac2413359b643dcff6d24c099dc7dc6
+    args:
+      - build
+      - -f
+      - deploy/Dockerfile
+      - --build-arg
+      - CMD=killswitch
+      - -t
+      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_NAME}:${BUILD_ID}
+      - .
+
+  - id: push
+    name: gcr.io/cloud-builders/docker@sha256:437b6f5371dbf48293e0c5188fb2fe2a3ac2413359b643dcff6d24c099dc7dc6
+    args: [push, "${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_NAME}:${BUILD_ID}"]
+
+  - id: deploy
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim@sha256:9f833c654f40c95b20cd1ed693e9941d5e314ce615bceb680c41485a02ec4553
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - ${_NAME}
+      - --image=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_NAME}:${BUILD_ID}
+      - --region=${_REGION}
+      - --platform=managed
+      - --service-account=${_KILLSWITCH_SA}
+      # Private: only the Pub/Sub push account may invoke it.
+      - --no-allow-unauthenticated
+      - --set-env-vars=TARGET_PROJECT=${PROJECT_ID},TARGET_REGION=${_REGION},TARGET_SERVICE=${_TARGET_SERVICE}
+      - --min-instances=0
+      - --max-instances=1
+      - --cpu=1
+      - --memory=256Mi
+      - --concurrency=10
+      - --cpu-throttling
+      - --timeout=60s
+      - --ingress=all
+      - --execution-environment=gen1
+      - --port=8080
+
+images:
+  - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/${_NAME}:${BUILD_ID}
+
+timeout: 900s

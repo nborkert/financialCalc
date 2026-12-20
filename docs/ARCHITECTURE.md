@@ -25,10 +25,11 @@
 ## Layout
 ```
 cmd/server/          main.go — config from env (PORT), timeouts, graceful shutdown
+cmd/killswitch/      budget kill switch: Pub/Sub push → remove public invoker from the site
 internal/finance/    pure calculation engine; no I/O; exhaustively unit tested
 internal/chart/      SVG chart primitives (line/area, stacked bar, bar, donut, timeline annotations)
 internal/web/        handlers, input parsing/validation, templates/, static/, security headers
-deploy/              Dockerfile, cloudbuild.yaml, deploy.sh, README for GCP
+deploy/              Dockerfile, cloudbuild.yaml, deploy.sh, kill-switch files, README for GCP
 docs/                PRD.md, ARCHITECTURE.md, TEST_REPORT.md, SECURITY_REVIEW.md
 ```
 Dependency direction: `web → finance, chart`; `finance` and `chart` are independent leaves.
