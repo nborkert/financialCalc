@@ -110,7 +110,7 @@ func buildWaiting(s *Server, in *Inputs) *Results {
 	default:
 		ins1 = Insight{Pre: "At a negative return, ", Strong: "money invested longer shrinks longer", Post: ", so the gap stays small."}
 	}
-	lc.Summary, lc.Responsive = ins1.Text(), true
+	lc.Summary, lc.Responsive = ins1.Text(), responsiveCharts
 	res.Figures = append(res.Figures, fig("fig-curves", "Two growth curves", ins1, chart.Line(lc), lc.Table()))
 
 	// 2. What you put in vs. what growth adds (same units throughout).
@@ -145,7 +145,7 @@ func buildWaiting(s *Server, in *Inputs) *Results {
 		default:
 			ins3 = Insight{Pre: "At a negative return, ", Strong: "each year of waiting costs less than the one before", Post: ", because invested money is losing value."}
 		}
-		dcChart.Summary, dcChart.Responsive = ins3.Text(), true
+		dcChart.Summary, dcChart.Responsive = ins3.Text(), responsiveCharts
 		res.Figures = append(res.Figures, fig("fig-delays", "How much each year of waiting costs", ins3, chart.Bar(dcChart), dcChart.Table()))
 	}
 
@@ -184,7 +184,7 @@ func splitFigure(wi finance.WaitInput, wait, unit string, fvNow, fvLater, putNow
 			Series: []chart.BarSeries{{Name: "Balance at the end", Values: fv, Color: 2}}, Horizontal: true, HideLegend: true}
 		ins = Insight{Pre: "At a " + fmtPct(wi.ReturnPct) + " return, starting now ends with ", Strong: fmtMoney(fvNow),
 			Post: ", less than the " + fmtMoney(putNow) + " you'd put in."}
-		c.Summary, c.Responsive = ins.Text(), true
+		c.Summary, c.Responsive = ins.Text(), responsiveCharts
 		f := fig("fig-split", "Contributions vs. growth", ins, chart.Bar(c), c.Table())
 		f.Note = "Deposits: " + fmtMoney(putNow) + " (start now)"
 		if wi.DelayYears > 0 {
@@ -213,6 +213,6 @@ func splitFigure(wi finance.WaitInput, wait, unit string, fvNow, fvLater, putNow
 	default:
 		ins = Insight{Pre: "If you start now, growth adds ", Strong: fmtPct1(share) + " of the final balance", Post: " on top of your deposits."}
 	}
-	c.Summary, c.Responsive = ins.Text(), true
+	c.Summary, c.Responsive = ins.Text(), responsiveCharts
 	return fig("fig-split", "Contributions vs. growth", ins, chart.Bar(c), c.Table())
 }

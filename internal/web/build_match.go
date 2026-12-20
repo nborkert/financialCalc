@@ -87,7 +87,7 @@ func matchBarsFigure(r finance.MatchResult) Figure {
 	default:
 		ins = Insight{Pre: "You're right at the cap: every dollar you can get matched, ", Strong: "you're getting", Post: "."}
 	}
-	c.Summary, c.Responsive = ins.Text(), true
+	c.Summary, c.Responsive = ins.Text(), responsiveCharts
 	return fig("fig-match-bars", "You vs. your employer", ins, chart.Bar(c), c.Table())
 }
 
@@ -112,7 +112,7 @@ func missedGrowthFigure(s *Server, in *Inputs, r finance.MatchResult) Figure {
 	fv := money(r.FutureValueMissed, in.Real, in.Inflation, months)
 	ins := Insight{Pre: fmtMoney(dollars(r.MissedMonthly)) + " a month now becomes ", Strong: fmtMoney(fv),
 		Post: " after " + plural(r.Input.Years, "year", "years") + ". You'd have put in " + fmtMoney(money(r.TotalMissed, false, 0, 0)) + "; growth does the rest."}
-	c.Summary, c.Responsive = ins.Text(), true
+	c.Summary, c.Responsive = ins.Text(), responsiveCharts
 	return fig("fig-missed", "What the missed match could grow to", ins, chart.Line(c), c.Table())
 }
 
@@ -129,6 +129,6 @@ func matchCurveFigure(r finance.MatchResult) Figure {
 	if r.MarkerOnFlat {
 		ins.Post = ". You're on the flat part, so you're getting it all."
 	}
-	c.Summary, c.Responsive = ins.Text(), true
+	c.Summary, c.Responsive = ins.Text(), responsiveCharts
 	return fig("fig-curve", "Match curve", ins, chart.Line(c), c.Table())
 }

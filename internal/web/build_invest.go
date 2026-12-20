@@ -153,7 +153,7 @@ func netWorthFigure(s *Server, in *Inputs, r finance.PayVsInvestResult) Figure {
 	default:
 		ins = Insight{Pre: "The gap at the end is ", Strong: fmtMoney(math.Abs(money(r.Difference, in.Real, in.Inflation, r.Input.Months))), Post: ", which is " + pctOfLarger(r) + " of the bigger balance."}
 	}
-	c.Summary, c.Responsive = ins.Text(), true
+	c.Summary, c.Responsive = ins.Text(), responsiveCharts
 	return fig("fig-networth", "Net worth over time", ins, chart.Line(c), c.Table())
 }
 
@@ -210,7 +210,7 @@ func sensitivityFigure(in *Inputs, r finance.PayVsInvestResult) Figure {
 	default:
 		ins = Insight{Pre: "The answer depends on a return nobody can promise. ", Strong: "Break-even: about " + breakEvenText(r.BreakEven), Post: "."}
 	}
-	c.Summary, c.Responsive = ins.Text(), true
+	c.Summary, c.Responsive = ins.Text(), responsiveCharts
 	return fig("fig-sensitivity", "Return sensitivity", ins, chart.Bar(c), c.Table())
 }
 
@@ -232,7 +232,7 @@ func debtOverlayFigure(s *Server, r finance.PayVsInvestResult) Figure {
 	case r.Prepay.DebtFree && !r.Invest.DebtFree:
 		ins = Insight{Pre: "Prepaying is debt-free in ", Strong: fmtDuration(r.Prepay.DebtFreeMonth), Post: "; on the invest path the debt is still there at the end."}
 	}
-	c.Summary, c.Responsive = ins.Text(), true
+	c.Summary, c.Responsive = ins.Text(), responsiveCharts
 	return fig("fig-debt-overlay", "Debt-free sooner vs. a bigger portfolio", ins, chart.Line(c), c.Table())
 }
 

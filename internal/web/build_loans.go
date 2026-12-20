@@ -104,7 +104,7 @@ func buildLoans(s *Server, in *Inputs) *Results {
 		}
 	}
 	pay.Summary, balc.Summary, tot.Summary = ins1.Text(), ins2.Text(), ins3.Text()
-	pay.Responsive, balc.Responsive, tot.Responsive = true, true, true
+	pay.Responsive, balc.Responsive, tot.Responsive = responsiveCharts, responsiveCharts, responsiveCharts
 	res.Figures = []Figure{
 		fig("fig-loan-pay", "Monthly payment over time", ins1, chart.Line(pay), pay.Table()),
 		fig("fig-loan-bal", "Balance over time", ins2, chart.Line(balc), balc.Table()),

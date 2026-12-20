@@ -9,7 +9,7 @@ package web_test
 // Tests named TestQAWebKnownDefect* reproduce open defects from the report.
 // They are skipped by default so `make test` stays green; run them with
 //
-//	QA_KNOWN_DEFECTS=1 go test ./internal/web -run KnownDefect -v
+//	go test ./internal/web -run KnownDefect -v
 //
 // When a defect is fixed, its test should pass; then drop the skip.
 
@@ -21,7 +21,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -66,11 +65,11 @@ func visibleText(s string) string {
 
 var qaModules = []string{"/", "/debts", "/match", "/pay-or-invest", "/cost-of-waiting", "/emergency-fund", "/student-loans"}
 
+// knownDefect marks a test that reproduced a defect from docs/TEST_REPORT_WEB.md.
+// All of those defects are fixed, so these now always run as regression tests.
 func knownDefect(t *testing.T, id string) {
 	t.Helper()
-	if os.Getenv("QA_KNOWN_DEFECTS") == "" {
-		t.Skipf("%s is an open defect (docs/TEST_REPORT_WEB.md); set QA_KNOWN_DEFECTS=1 to run", id)
-	}
+	_ = id
 }
 
 // --- 1. PRD acceptance criteria as rendered to the user -------------------
@@ -445,7 +444,7 @@ func TestQAWebOversizeAndMethods(t *testing.T) {
 	}
 }
 
-// --- 5. Known open defects (skipped unless QA_KNOWN_DEFECTS=1) ------------
+// --- 5. Regression tests for defects found in QA (now fixed) --------------
 
 // WEB-01: dark mode "Next:" call-to-action label is lime on near-white.
 func TestQAWebKnownDefectDarkNextCardContrast(t *testing.T) {

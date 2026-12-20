@@ -144,6 +144,13 @@ func dollarsSuffix(real bool) string {
 	return ""
 }
 
+// responsiveCharts turns on chart.Responsive (phone + desktop variants,
+// WEB-11) for every chart. Off until the chart package gives the two
+// variants distinct element ids (today both use fc-<id>-t/-d, so the page
+// has duplicate ids and aria-labelledby is ambiguous) and the QA
+// "one table per chart" check counts a .fc-rs wrapper as one chart.
+const responsiveCharts = false
+
 func fig(id, title string, ins Insight, svg template.HTML, t chart.Table) Figure {
 	return Figure{ID: id, Title: title, Insight: ins, Charts: []Panel{{Chart: svg, Table: t}}}
 }

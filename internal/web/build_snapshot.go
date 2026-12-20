@@ -193,7 +193,7 @@ func paycheckFigure(in *Inputs, r finance.SnapshotResult) Figure {
 	default:
 		ins = Insight{Pre: "About ", Strong: fmtPct1(freePct) + " of your paycheck is truly free", Post: ", and rent is within the 30% guideline."}
 	}
-	c.Summary, c.Responsive = ins.Text(), true
+	c.Summary, c.Responsive = ins.Text(), responsiveCharts
 	return fig("fig-paycheck", "Where your paycheck goes", ins, chart.Waterfall(c), c.Table())
 }
 
@@ -224,7 +224,7 @@ func rentFigure(r finance.SnapshotResult) Figure {
 	} else if r.Input.TakeHome > 0 {
 		ins.Post = " of your take-home, " + fmtMoney(guide-rent) + " a month under the 30% line."
 	}
-	c.Summary, c.Responsive = ins.Text(), true
+	c.Summary, c.Responsive = ins.Text(), responsiveCharts
 	return fig("fig-rent", "Rent check", ins, chart.Bar(c), c.Table())
 }
 
@@ -265,6 +265,6 @@ func debtSnapshotFigure(r finance.SnapshotResult) Figure {
 	} else {
 		ins.Post = ". " + big.Debt.Label + " is bigger (" + fmtMoney(dollars(big.Debt.Balance)) + ") but cheaper."
 	}
-	c.Summary, c.Responsive = ins.Text(), true
+	c.Summary, c.Responsive = ins.Text(), responsiveCharts
 	return fig("fig-debts", "Debt snapshot", ins, chart.Bar(c), c.Table())
 }
