@@ -64,6 +64,9 @@ func Waterfall(c WaterfallChart) template.HTML {
 		n, w := c, c
 		n.Responsive, w.Responsive = false, false
 		n.Width, w.Width = narrowW, wideW
+		if c.ID != "" { // distinct element ids for the two variants
+			w.ID = c.ID + "-w"
+		}
 		return responsive(Waterfall(n), Waterfall(w))
 	}
 	W, _ := dims(c.Width, 0, defaultW, 0)
@@ -74,16 +77,21 @@ func Waterfall(c WaterfallChart) template.HTML {
 	lo, hi := 0.0, 0.0
 	labelColW, valW := 0.0, 0.0
 	vals := make([]string, len(st))
+	ext := make([]float64, 0, 2*len(st))
+	for _, s := range st {
+		ext = append(ext, s.v0, s.v1)
+	}
+	cf := compactScheme(ext, c.Format) // one label style per chart
 	for i, s := range st {
 		lo, hi = math.Min(lo, math.Min(s.v0, s.v1)), math.Max(hi, math.Max(s.v0, s.v1))
 		labelColW = math.Max(labelColW, textW(truncate(s.label, 22), fsBase))
 		switch {
 		case s.total || i == 0:
-			vals[i] = formatCompact(s.delta, c.Format)
+			vals[i] = cf(s.delta)
 		case s.delta >= 0:
-			vals[i] = "+" + formatCompact(s.delta, c.Format)
+			vals[i] = "+" + cf(s.delta)
 		default:
-			vals[i] = formatCompact(s.delta, c.Format)
+			vals[i] = cf(s.delta)
 		}
 		valW = math.Max(valW, textW(vals[i], fsSmall))
 	}

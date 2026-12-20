@@ -304,6 +304,9 @@ func Line(c LineChart) template.HTML {
 		n, w := c, c
 		n.Responsive, w.Responsive = false, false
 		n.Width, w.Width = narrowW, wideW
+		if c.ID != "" { // distinct element ids for the two variants
+			w.ID = c.ID + "-w"
+		}
 		if c.Height == 0 {
 			w.Height = 300
 		}
@@ -344,6 +347,7 @@ func Line(c LineChart) template.HTML {
 	yt := niceTicks(ymin, ymax, yTarget)
 	ylo, yhi := yt[0], yt[len(yt)-1]
 	yfmt := tickFormatter(yt, c.Y)
+	cf := compactScheme([]float64{ymin, ymax}, c.Y) // one label style per chart
 
 	// Layout.
 	var legendItems []legendItem
@@ -374,7 +378,7 @@ func Line(c LineChart) template.HTML {
 				if i == topIdx {
 					v = s.pts[len(s.pts)-1].Y
 				}
-				endLabels[i] = formatCompact(v, c.Y)
+				endLabels[i] = cf(v)
 				right = math.Max(right, textWB(endLabels[i], fsSmall)+14)
 			}
 		}
@@ -464,6 +468,14 @@ func Line(c LineChart) template.HTML {
 		text(&b, left-6, py(t)+4, "end", "", yfmt(t))
 	}
 	xts := c.xTicks(xmin, xmax, int(pw/64)+1)
+	// WEB-19.2: label the starting calendar year when the step skips it
+	// and it fits beside the first tick.
+	if off, _ := c.yearOffset(); c.X == XMonths && c.StartAge == 0 && off > 0 && xmax-xmin >= 24 && len(xts) > 0 && xts[0].v > xmin+1e-9 {
+		l := strconv.Itoa(off + int(math.Floor(xmin/12)))
+		if px(xts[0].v)-px(xmin) >= (textW(l, fsSmall)+textW(xts[0].label, fsSmall))/2+8 {
+			xts = append([]xtick{{xmin, l}}, xts...)
+		}
+	}
 	for _, t := range xts {
 		x := px(t.v)
 		anchor := "middle"
@@ -601,7 +613,7 @@ func Line(c LineChart) template.HTML {
 		y0, y1 := math.Min(gapYA, gapYB), math.Max(gapYA, gapYB)
 		b.WriteString(`<path d="M` + f(bx-2) + " " + f(y0) + "H" + f(bx) + "V" + f(y1) + "H" + f(bx-2) +
 			`" fill="none" stroke="currentColor" stroke-opacity="0.6" stroke-width="1.2" class="fc-axis"/>`)
-		amt := "+" + formatCompact(math.Abs(gapAmount), c.Y)
+		amt := "+" + cf(math.Abs(gapAmount))
 		label := fitText(c.Gap.Label, fsSmall, pw*0.6)
 		bw := math.Max(textWB(amt, fsBig), textWB(label, fsSmall))
 		bh := 18.0

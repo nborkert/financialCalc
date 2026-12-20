@@ -483,7 +483,12 @@ func svgDoc(kind string, w, h float64, id, title, desc string, defs, body string
 		hs.Write([]byte(desc))
 		hs.Write([]byte{0})
 		hs.Write([]byte(body))
+		hs.Write([]byte{0})
+		hs.Write([]byte(f(w)))
 		id = "fc" + strconv.FormatUint(hs.Sum64(), 36)
+		if w == wideW { // never collide with the narrow variant
+			id += "w"
+		}
 	} else {
 		id = sanitizeID(id)
 	}
@@ -655,4 +660,39 @@ func dims(w, h int, dw, dh float64) (float64, float64) {
 		H = float64(h)
 	}
 	return W, H
+}
+
+// compactScheme returns a value-label formatter with one abbreviation
+// scheme per chart (WEB-19.3: no "$20k" next to "$4,000"). When the chart's
+// largest magnitude (from vals) reaches 10,000, thousands are abbreviated
+// too ("$4k", "$3.9k") so every label of $1,000 or more uses k/M/B/T; values
+// under $1,000 stay in full ("$426"). Charts that stay under 10,000 print
+// every label in full.
+func compactScheme(vals []float64, fm Format) func(float64) string {
+	maxAbs := 0.0
+	for _, v := range vals {
+		maxAbs = math.Max(maxAbs, math.Abs(clean(v)))
+	}
+	if fm == Percent {
+		return func(v float64) string { return formatCompact(v, fm) }
+	}
+	if maxAbs < 1e4 {
+		return func(v float64) string { return formatFull(math.Round(clean(v)), fm) }
+	}
+	return func(v float64) string {
+		v = clean(v)
+		a := math.Abs(v)
+		if a < 1000 || a >= 1e4 {
+			return formatCompact(v, fm)
+		}
+		s := trimZeros(strconv.FormatFloat(math.Round(a/100)/10, 'f', 1, 64))
+		s += "k"
+		if fm == Currency {
+			s = "$" + s
+		}
+		if v < 0 {
+			s = minus + s
+		}
+		return s
+	}
 }

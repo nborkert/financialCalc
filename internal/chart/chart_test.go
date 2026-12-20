@@ -468,8 +468,8 @@ func TestLineFeatures(t *testing.T) {
 	// Gap label shows the dollar difference at the end.
 	now, wait := investNowVsWait()
 	diff := now[len(now)-1].Y - wait[len(wait)-1].Y
-	if !strings.Contains(gap, "+"+formatCompact(diff, Currency)) {
-		t.Errorf("gap amount %s not labeled", formatCompact(diff, Currency))
+	if !strings.Contains(gap, ">+$412k<") || !strings.Contains(gap, ">$1.3M<") || !strings.Contains(gap, ">$901k<") {
+		t.Errorf("gap amount %s (and end labels) not labeled in one consistent unit", formatCompact(diff, Currency))
 	}
 }
 
@@ -870,5 +870,82 @@ func TestEarlyEndingSeriesLabels(t *testing.T) {
 	}
 	if !strings.Contains(s, ">$391<") || !strings.Contains(s, ">$50<") {
 		t.Error("missing end labels")
+	}
+}
+
+// WEB-19.3: one abbreviation scheme per chart.
+func TestCompactScheme(t *testing.T) {
+	tests := []struct {
+		vals []float64
+		in   []float64
+		want []string
+	}{
+		{[]float64{0, 20000}, []float64{20000, 4000, 363, 0, -1500}, []string{"$20k", "$4k", "$363", "$0", "−$1.5k"}},
+		{[]float64{0, 5000}, []float64{5000, 363, -1150}, []string{"$5,000", "$363", "−$1,150"}},
+		{[]float64{0, 1.3e6}, []float64{1.3e6, 901000, 412000, 3886, 4}, []string{"$1.3M", "$901k", "$412k", "$3.9k", "$4"}},
+		{[]float64{math.NaN(), math.Inf(1)}, []float64{math.NaN()}, []string{"$0"}},
+	}
+	for _, tt := range tests {
+		cf := compactScheme(tt.vals, Currency)
+		for i, v := range tt.in {
+			if got := cf(v); got != tt.want[i] {
+				t.Errorf("scheme(%v)(%v) = %q, want %q", tt.vals, v, got, tt.want[i])
+			}
+		}
+	}
+	// A bar chart with $20k and $4,000 bars labels both in k.
+	s := string(Bar(BarChart{Horizontal: true, Categories: []string{"a", "b"}, Series: []BarSeries{{Values: []float64{20000, 4000}}}}))
+	if !strings.Contains(s, ">$20k<") || !strings.Contains(s, ">$4k<") {
+		t.Errorf("mixed bar labels")
+	}
+}
+
+// WEB-11: Responsive output never repeats an element id, with or without an explicit ID.
+func TestResponsiveUniqueIDs(t *testing.T) {
+	reID := regexp.MustCompile(`\bid="([^"]+)"`)
+	pts := []Point{{0, 1}, {12, 2}}
+	for _, id := range []string{"", "chart1"} {
+		out := []template.HTML{
+			Line(LineChart{ID: id, Responsive: true, Series: []Series{{Name: "a", Points: pts}, {Name: "b", Points: pts}}, Gap: &Gap{A: 0, B: 1}}),
+			Line(LineChart{ID: id, Responsive: true}),
+			Bar(BarChart{ID: id, Responsive: true, Categories: []string{"a"}, Series: []BarSeries{{Values: []float64{1}}}}),
+			Donut(DonutChart{ID: id, Responsive: true, Slices: []Slice{{Label: "a", Value: 1}}}),
+			Progress(ProgressChart{ID: id, Responsive: true, Current: 1, Goal: 2}),
+			Timeline(TimelineChart{ID: id, Responsive: true, Events: []Event{{Label: "a"}}}),
+			Waterfall(WaterfallChart{ID: id, Responsive: true, Steps: []Step{{Label: "a", Value: 1}}}),
+		}
+		seen := map[string]bool{} // auto ids: unique across all charts too
+		for _, h := range out {
+			if id != "" { // the same explicit ID is reused here, so check per chart
+				seen = map[string]bool{}
+			}
+			for _, m := range reID.FindAllStringSubmatch(string(h), -1) {
+				if seen[m[1]] {
+					t.Errorf("ID %q: duplicate id %q", id, m[1])
+				}
+				seen[m[1]] = true
+			}
+		}
+	}
+}
+
+// WEB-19.2: a StartYear axis labels the starting year when it fits.
+func TestStartYearTick(t *testing.T) {
+	var pts []Point
+	for m := 0; m <= 47; m++ {
+		pts = append(pts, Point{float64(m), float64(1000 - m*20)})
+	}
+	s := string(Line(LineChart{StartYear: 2026, Series: []Series{{Name: "a", Points: pts}}}))
+	if !strings.Contains(s, ">2026<") {
+		t.Errorf("start year tick missing")
+	}
+	// 2025 start with a 10-year step: 2025 is added before 2030 when it fits.
+	pts = nil
+	for m := 0; m <= 480; m += 12 {
+		pts = append(pts, Point{float64(m), 1})
+	}
+	s = string(Line(LineChart{Width: 640, StartYear: 2025, Series: []Series{{Name: "a", Points: pts}}}))
+	if !strings.Contains(s, ">2025<") || !strings.Contains(s, ">2030<") {
+		t.Errorf("start year 2025 / 2030 ticks missing")
 	}
 }

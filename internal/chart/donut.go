@@ -107,6 +107,9 @@ func Donut(c DonutChart) template.HTML {
 		n, w := c, c
 		n.Responsive, w.Responsive = false, false
 		n.Width, w.Width = narrowW, wideW
+		if c.ID != "" { // distinct element ids for the two variants
+			w.ID = c.ID + "-w"
+		}
 		return responsive(Donut(n), Donut(w))
 	}
 	W, _ := dims(c.Width, 0, defaultW, 0)

@@ -342,8 +342,27 @@ func TestQAWebAccessibilityMarkup(t *testing.T) {
 				t.Errorf("%s: chart SVG missing role/title/desc: %.120s", p, s)
 			}
 		}
-		if tables := strings.Count(body, "<table"); p != "/about" && tables < len(svgs) {
-			t.Errorf("%s: %d charts but only %d data tables", p, len(svgs), tables)
+		// A Responsive chart is one .fc-rs wrapper holding a narrow and a
+		// wide rendering of the same chart: it counts as ONE chart.
+		pairs := strings.Count(body, `<div class="fc-rs">`)
+		if n := strings.Count(body, `<div class="fc-rs"><div class="fc-narrow"><svg `); n != pairs {
+			t.Errorf("%s: %d .fc-rs wrappers but %d start with a narrow SVG", p, pairs, n)
+		}
+		if n := strings.Count(body, `<div class="fc-wide"><svg `); n != pairs {
+			t.Errorf("%s: %d .fc-rs wrappers but %d wide SVGs", p, pairs, n)
+		}
+		charts := len(svgs) - pairs
+		if tables := strings.Count(body, "<table"); p != "/about" && tables < charts {
+			t.Errorf("%s: %d charts but only %d data tables", p, charts, tables)
+		}
+		// Ids are unique on the page (re-asserted here for the chart pairs:
+		// each variant has its own title/desc ids).
+		for _, s := range svgs {
+			for _, m := range reID.FindAllStringSubmatch(s, -1) {
+				if ids[m[1]] != 1 {
+					t.Errorf("%s: chart id %q appears %d times on the page", p, m[1], ids[m[1]])
+				}
+			}
 		}
 		// Every range slider shows its value in a linked <output>.
 		for _, in := range reInput.FindAllString(body, -1) {

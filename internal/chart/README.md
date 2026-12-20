@@ -65,6 +65,8 @@ data := map[string]any{"Chart": chart.Line(c), "Table": c.Table()}
 | `CatMarkers []CatMarker{At, Label}` | `BarChart` | A position between categories, e.g. break-even: `At: 1.6` sits 60% of the way from the 2nd to the 3rd category. Horizontal charts draw a labeled dashed rule in the gap before row `ceil(At)` (WEB-14). |
 | `Series.Overlay bool` | `LineChart` | Unstacked line on top of a stacked chart (see below). |
 
+With `Responsive`, the wide variant gets its own element ids (`ID+"-w"`, or a distinct derived id), so a page never repeats an id. Value labels use one abbreviation scheme per chart: once a chart's range reaches $10,000, every label of $1,000 or more is abbreviated (`$4k`, `$3.9k`, `$741k`, `$1.3M`), and amounts under $1,000 stay in full. A `StartYear` axis also labels the starting year when the tick step would skip it and it fits.
+
 Layout rules: in horizontal bars, every category gets a label lane above its bars (name on the left; the `Compare` delta, or "baseline" for the first row, on the right). Grid, zero, compare and reference rules are drawn only across the bar bands, never through a lane, and value labels move past a dashed rule rather than sit on it. Line end labels with the same text at the same height merge into one label ("$0"), and they stay within the plot. A series that ends early is labeled beside its own dot (or not at all when it ends at $0). The gap label goes inside the gap where it fits, otherwise in the nearest free space that no curve or marker crosses. Narrow charts get fewer y and x ticks (simplify, don't just scale).
 
 Conventions: x for `XMonths` (default) is months from now (0 = now), labeled

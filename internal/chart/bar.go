@@ -112,6 +112,9 @@ func Bar(c BarChart) template.HTML {
 		n, w := c, c
 		n.Responsive, w.Responsive = false, false
 		n.Width, w.Width = narrowW, wideW
+		if c.ID != "" { // distinct element ids for the two variants
+			w.ID = c.ID + "-w"
+		}
 		return responsive(Bar(n), Bar(w))
 	}
 	W, H := dims(c.Width, c.Height, defaultW, 260)
@@ -184,6 +187,7 @@ func Bar(c BarChart) template.HTML {
 	}
 	vlo, vhi := ticks[0], ticks[len(ticks)-1]
 	tfmt := tickFormatter(ticks, c.Format)
+	cf := compactScheme([]float64{lo, hi}, c.Format) // one label style per chart
 
 	// End labels: one number per bar (grouped) or per stack (stacked).
 	type endLabel struct {
@@ -202,7 +206,7 @@ func Bar(c BarChart) template.HTML {
 	for i := range cats {
 		if compare && i > 0 {
 			diff := tot[i] - ref
-			d := formatCompact(diff, c.Format)
+			d := cf(diff)
 			if diff > 0 {
 				d = "+" + d
 			}
@@ -212,10 +216,10 @@ func Bar(c BarChart) template.HTML {
 			deltas[i] = d
 		}
 		if c.Stacked || ns == 1 {
-			labels = append(labels, endLabel{cat: i, ser: -1, v: tot[i], text: formatCompact(tot[i], c.Format), delta: deltas[i]})
+			labels = append(labels, endLabel{cat: i, ser: -1, v: tot[i], text: cf(tot[i]), delta: deltas[i]})
 		} else {
 			for s := 0; s < ns; s++ {
-				lab := endLabel{cat: i, ser: s, v: vals[s][i], text: formatCompact(vals[s][i], c.Format)}
+				lab := endLabel{cat: i, ser: s, v: vals[s][i], text: cf(vals[s][i])}
 				if s == ns-1 {
 					lab.delta = deltas[i]
 				}
@@ -238,7 +242,7 @@ func Bar(c BarChart) template.HTML {
 	if !c.Horizontal { // vertical charts name reference lines in the legend
 		for _, r := range refs {
 			if r.Label != "" {
-				items = append(items, legendItem{ref: true, label: truncate(r.Label, 24) + " " + formatCompact(r.Value, c.Format)})
+				items = append(items, legendItem{ref: true, label: truncate(r.Label, 24) + " " + cf(r.Value)})
 			}
 		}
 	}
